@@ -268,6 +268,9 @@ function resizeItunesArtworkUrl(url: string, size: number): string {
   return url.replace(/\d+x\d+bb\.jpg$/, `${size}x${size}bb.jpg`);
 }
 
+const ITUNES_SEARCH_CACHE_SIZE = 20;
+const resolvedItunesSearches = new Map<string, ItunesArtworkResult[]>();
+
 const searchItunesArtwork = memoizeLatest(
   async (term: string): Promise<ItunesArtworkResult[]> => {
     const url =
@@ -278,7 +281,7 @@ const searchItunesArtwork = memoizeLatest(
       throw new Error(`${res.status}`);
     }
     const data = (await res.json()) as { results: ItunesSearchApiResult[] };
-    return data.results
+    const results = data.results
       .filter((entry) => typeof entry.artworkUrl100 === 'string')
       .map((entry) => {
         const artworkUrl100 = entry.artworkUrl100 as string;
@@ -289,8 +292,15 @@ const searchItunesArtwork = memoizeLatest(
           artistName: entry.artistName ?? null,
         };
       });
+    resolvedItunesSearches.set(term, results);
+    if (resolvedItunesSearches.size > ITUNES_SEARCH_CACHE_SIZE) {
+      resolvedItunesSearches.delete(
+        resolvedItunesSearches.keys().next().value as string,
+      );
+    }
+    return results;
   },
-  20,
+  ITUNES_SEARCH_CACHE_SIZE,
 );
 
 const downloadItunesArtwork = memoizeLatest(async (url: string) => {
@@ -303,10 +313,15 @@ const downloadItunesArtwork = memoizeLatest(async (url: string) => {
 
 function useItunesArtworkSearch(initialQuery: string) {
   const [query, setQuery] = React.useState(initialQuery);
+  const [initialResults] = React.useState(() =>
+    resolvedItunesSearches.get(initialQuery.trim()),
+  );
   const [status, setStatus] = React.useState<
     'idle' | 'loading' | 'loaded' | 'error'
-  >('idle');
-  const [results, setResults] = React.useState<ItunesArtworkResult[]>([]);
+  >(initialResults ? 'loaded' : 'idle');
+  const [results, setResults] = React.useState<ItunesArtworkResult[]>(
+    initialResults ?? [],
+  );
   const requestId = React.useRef(0);
 
   const search = React.useCallback((term: string) => {
@@ -332,15 +347,33 @@ function useItunesArtworkSearch(initialQuery: string) {
       });
   }, []);
 
-  return { query, setQuery, status, results, search };
+  return {
+    query,
+    setQuery,
+    status,
+    results,
+    search,
+    hasInitialResults: !!initialResults,
+  };
 }
 
+const itunesResultSizes = new Map<string, string>();
+
 function ItunesResultSize({ url }: { url: string }) {
-  const [size, setSize] = React.useState<string | null>(null);
+  const [size, setSize] = React.useState<string | null>(
+    () => itunesResultSizes.get(url) ?? null,
+  );
 
   React.useEffect(() => {
+    if (itunesResultSizes.has(url)) {
+      return undefined;
+    }
     const img = new Image();
-    img.onload = () => setSize(`${img.naturalWidth} × ${img.naturalHeight}`);
+    img.onload = () => {
+      const measured = `${img.naturalWidth} × ${img.naturalHeight}`;
+      itunesResultSizes.set(url, measured);
+      setSize(measured);
+    };
     img.src = url;
     return () => {
       img.onload = null;
@@ -360,7 +393,7 @@ function ItunesArtworkSearchPanel({
   onStage: (artwork: PendingArtwork) => void;
 }) {
   const dispatch = Hooks.useDispatch();
-  const { query, setQuery, status, results, search } =
+  const { query, setQuery, status, results, search, hasInitialResults } =
     useItunesArtworkSearch(initialQuery);
   const [downloadingUrl, setDownloadingUrl] = React.useState<string | null>(
     null,
@@ -368,14 +401,14 @@ function ItunesArtworkSearchPanel({
   const searchedOnMount = React.useRef(false);
 
   React.useEffect(() => {
-    if (!autoSearch || searchedOnMount.current) {
+    if (!autoSearch || searchedOnMount.current || hasInitialResults) {
       return;
     }
     searchedOnMount.current = true;
     if (initialQuery.trim()) {
       search(initialQuery);
     }
-  }, [autoSearch, initialQuery, search]);
+  }, [autoSearch, initialQuery, search, hasInitialResults]);
 
   async function stageResult(result: ItunesArtworkResult) {
     setDownloadingUrl(result.artworkUrl);
