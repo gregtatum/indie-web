@@ -13,6 +13,7 @@ type SetSearchParams = ReturnType<typeof useSearchParams>[1];
 export const MUSIC_URL_SERIALIZATION_CUTOFF = 50;
 
 const MUSIC_URL_TRACK_RUN_LIMIT = 20;
+const URL_WRITE_DEBOUNCE_MS = 400;
 
 /**
  * Parses 1-based positions like "1,5,6" or "1-3,7". Returns an empty list for
@@ -166,6 +167,9 @@ function useFilterUrlSync(
   const { dispatch, getState } = Hooks.useStore();
   const pendingTrackParamRef = React.useRef<string | null>(null);
   const isFirstRender = React.useRef(true);
+  const urlWriteTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const searchParamsRef = React.useRef(searchParams);
   searchParamsRef.current = searchParams;
   const setSearchParamsRef = React.useRef(setSearchParams);
@@ -216,12 +220,7 @@ function useFilterUrlSync(
   // Track positions can only be resolved once the library has loaded.
   React.useEffect(restorePendingTracks, [hasTracks]);
 
-  // Synchronize the URLs from the Redux store.
-  React.useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
+  function writeUrl() {
     const params = new URLSearchParams(searchParamsRef.current);
     params.delete('genre');
     params.delete('artist');
@@ -245,7 +244,38 @@ function useFilterUrlSync(
       return;
     }
     setSearchParamsRef.current(params, { replace: true });
+  }
+  const writeUrlRef = React.useRef(writeUrl);
+  writeUrlRef.current = writeUrl;
+
+  function flushUrlWrite() {
+    if (urlWriteTimerRef.current !== null) {
+      clearTimeout(urlWriteTimerRef.current);
+      urlWriteTimerRef.current = null;
+      writeUrlRef.current();
+    }
+  }
+
+  React.useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    if (urlWriteTimerRef.current !== null) {
+      clearTimeout(urlWriteTimerRef.current);
+    }
+    urlWriteTimerRef.current = setTimeout(flushUrlWrite, URL_WRITE_DEBOUNCE_MS);
   }, [panelSelections, selectedTrackPathsKey, filteredTracks]);
+
+  React.useEffect(() => {
+    window.addEventListener('pagehide', flushUrlWrite);
+    return () => {
+      window.removeEventListener('pagehide', flushUrlWrite);
+      if (urlWriteTimerRef.current !== null) {
+        clearTimeout(urlWriteTimerRef.current);
+      }
+    };
+  }, []);
 }
 
 function parseStagingViewFromUrl(
