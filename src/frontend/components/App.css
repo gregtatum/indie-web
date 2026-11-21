@@ -19,6 +19,12 @@
   --button-opacity: 0.9;
   --button-big-padding: 9px 15px;
 
+  /* Tokens for text input controls. */
+  --control-border: var(--line-strong);
+  --control-bg-disabled: var(--button-background);
+  --control-border-disabled: var(--line);
+  --control-text-disabled: var(--muted);
+
   --modal-border-color: #ddd;
   --modal-background: #eee;
   --modal-shadow: 7px 6px 6px #0001;

@@ -186,7 +186,7 @@
   font-size: var(--font-size-small);
   font-family: inherit;
   padding: 5px 8px;
-  border: 1px solid var(--light-border);
+  border: 1px solid var(--control-border);
   border-radius: var(--button-border-radius);
   background: var(--modal-bg);
   color: var(--text-body);
@@ -198,6 +198,12 @@
 .editTrackModalInput:focus {
   border-color: var(--primary-color);
   box-shadow: var(--box-shadow-focus);
+}
+
+.editTrackModalInput:disabled {
+  border-color: var(--control-border-disabled);
+  background: var(--control-bg-disabled);
+  color: var(--control-text-disabled);
 }
 
 .editTrackModalInput-saving {
