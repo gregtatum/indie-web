@@ -344,7 +344,7 @@ export function musicRoute(mountPath: MountPath) {
     const stats = await fs.stat(resolvedPath);
     const blocks = serializeTagBlocks(
       meta.native ?? {},
-      options.pictures === 'describe' ? getFileVersion(stats) : undefined,
+      options.pictures === 'describe' ? getFileFingerprint(stats) : undefined,
     );
     const resolved: Record<string, string> = {};
     for (const frameId of APP_FRAME_IDS) {
@@ -377,7 +377,10 @@ export function musicRoute(mountPath: MountPath) {
     return { blocks, resolved, audio };
   }
 
-  function getFileVersion(stats: { size: number; mtimeMs: number }): string {
+  function getFileFingerprint(stats: {
+    size: number;
+    mtimeMs: number;
+  }): string {
     return `${stats.size}-${Math.trunc(stats.mtimeMs)}`;
   }
 
@@ -385,8 +388,9 @@ export function musicRoute(mountPath: MountPath) {
    * Serves one embedded picture of an audio file as an image. The `index`
    * matches `picture.index` in the /track-tags response. The ETag comes from
    * the file's stat so revalidation never has to parse the file. When the
-   * client passes the `v` it was given as `picture.version`, the URL is unique
-   * to this file content and the response is cached indefinitely.
+   * client passes the `fingerprint` it was given in `picture.fingerprint`, the
+   * URL is unique to this state of the file and the response is cached
+   * indefinitely.
    */
   route.addBlobRoute('GET', '/embedded-artwork', async (req, res) => {
     const clientPath = req.query.path;
@@ -410,10 +414,10 @@ export function musicRoute(mountPath: MountPath) {
       return;
     }
 
-    const version = getFileVersion(stats);
-    const etag = `"${version}-${index}"`;
+    const fingerprint = getFileFingerprint(stats);
+    const etag = `"${fingerprint}-${index}"`;
     const cacheControl =
-      req.query.v === version
+      req.query.fingerprint === fingerprint
         ? 'private, max-age=31536000, immutable'
         : 'no-cache';
     if (req.headers['if-none-match'] === etag) {

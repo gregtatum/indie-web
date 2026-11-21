@@ -232,8 +232,8 @@ export function getMusicFolderArtworkSaveStatus(
   return getMusic(state).folderArtworkSaveStatus;
 }
 
-export function getMusicFolderArtworkVersion(state: State): number {
-  return getMusic(state).folderArtworkVersion;
+export function getMusicFolderArtworkSaveCount(state: State): number {
+  return getMusic(state).folderArtworkSaveCount;
 }
 
 export function getMusicFolderArtworkEmbedStatus(

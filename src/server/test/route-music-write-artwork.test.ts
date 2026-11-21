@@ -370,9 +370,9 @@ describe('GET /music/embedded-artwork — serve embedded pictures as images', ()
       assert.deepEqual(picture, {
         index: 0,
         size: MINIMAL_JPEG.length,
-        version: picture?.version,
+        fingerprint: picture?.fingerprint,
       });
-      assert.match(picture!.version, /^\d+-\d+$/);
+      assert.match(picture!.fingerprint, /^\d+-\d+$/);
       assert.ok(!JSON.stringify(tags).includes('"binary"'));
 
       const res = await fetch(url('/covered.mp3', 0));
@@ -391,7 +391,7 @@ describe('GET /music/embedded-artwork — serve embedded pictures as images', ()
       assert.equal(revalidated.status, 304);
 
       const versioned = await fetch(
-        `${url('/covered.mp3', 0)}&v=${picture!.version}`,
+        `${url('/covered.mp3', 0)}&fingerprint=${picture!.fingerprint}`,
         { headers: { 'If-None-Match': etag } },
       );
       assert.equal(versioned.status, 304);

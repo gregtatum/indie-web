@@ -156,7 +156,7 @@ export interface RawTagEntry {
    * A reference to an embedded picture (APIC, covr), sent instead of its bytes
    * so tag responses stay small. Request the image from /music/embedded-artwork.
    */
-  picture?: { index: number; size: number; version: string };
+  picture?: { index: number; size: number; fingerprint: string };
 }
 
 export interface WriteFolderArtworkResponse {

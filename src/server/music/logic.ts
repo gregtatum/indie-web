@@ -1878,15 +1878,15 @@ function listEmbeddedPictures(rawTags: RawNativeTags): EmbeddedPicture[] {
 
 /**
  * Groups a file's native tags into text blocks for the tag editor and field
- * resolution. Embedded pictures are left out unless `pictureVersion` is given,
+ * resolution. Embedded pictures are left out unless `fileFingerprint` is given,
  * in which case each appears as a reference to fetch separately.
  *
- * `pictureVersion` must change whenever the audio file is modified, so a cached
+ * `fileFingerprint` must change whenever the audio file is modified, so a cached
  * image is never reused after its file has changed.
  */
 export function serializeTagBlocks(
   rawTags: RawNativeTags,
-  pictureVersion?: string,
+  fileFingerprint?: string,
 ): T.TrackTagsResponse['blocks'] {
   let pictureIndex = 0;
   return Object.entries(rawTags).map(([format, frames]) => ({
@@ -1894,7 +1894,7 @@ export function serializeTagBlocks(
     tags: frames.flatMap((frame): T.RawTagEntry[] => {
       const picture = asEmbeddedPicture(frame);
       if (picture) {
-        if (pictureVersion === undefined) {
+        if (fileFingerprint === undefined) {
           return [];
         }
         return [
@@ -1904,7 +1904,7 @@ export function serializeTagBlocks(
             picture: {
               index: pictureIndex++,
               size: picture.data.byteLength,
-              version: pictureVersion,
+              fingerprint: fileFingerprint,
             },
           },
         ];

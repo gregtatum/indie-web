@@ -224,7 +224,7 @@ export const TrackEditorPanel = React.forwardRef<
     .join('\u0000');
   const server = $$.getCurrentServer();
   const activeTab = $$.getMusicEditTab();
-  const folderArtworkVersion = $$.getMusicFolderArtworkVersion();
+  const folderArtworkSaveCount = $$.getMusicFolderArtworkSaveCount();
   const fsSlug = $$.getCurrentFileStoreSlug();
   const navigate = Router.useNavigate();
   const dispatch = Hooks.useDispatch();
@@ -1244,8 +1244,8 @@ export const TrackEditorPanel = React.forwardRef<
               {folderArtworkUrl ? (
                 <img
                   src={
-                    folderArtworkVersion
-                      ? `${folderArtworkUrl}&v=${folderArtworkVersion}`
+                    folderArtworkSaveCount
+                      ? `${folderArtworkUrl}&saveCount=${folderArtworkSaveCount}`
                       : folderArtworkUrl
                   }
                   alt={`${sharedAlbumHeader.album} artwork`}

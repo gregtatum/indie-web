@@ -1044,7 +1044,7 @@ export function ArtworkTab({
   const dispatch = Hooks.useDispatch();
   const { getState } = Hooks.useStore();
   const navigate = Router.useNavigate();
-  const version = $$.getMusicFolderArtworkVersion();
+  const folderArtworkSaveCount = $$.getMusicFolderArtworkSaveCount();
   const activeTab = $$.getMusicEditTab();
   const isActive = activeTab === 'artwork';
   const itunesInitialQuery =
@@ -1218,7 +1218,9 @@ export function ArtworkTab({
             isActive={isActive}
             src={
               pendingArtwork?.previewUrl ??
-              (version ? `${folderArtworkUrl}&v=${version}` : folderArtworkUrl)
+              (folderArtworkSaveCount
+                ? `${folderArtworkUrl}&saveCount=${folderArtworkSaveCount}`
+                : folderArtworkUrl)
             }
             isPending={pendingArtwork !== null}
             fileName={getPathFileName(folderArtworkPath)}
@@ -1275,9 +1277,9 @@ export function ArtworkTab({
                 const parts = entry.value.split(' — ');
                 const rawMime = parts[0] ?? '';
                 const pictureType = parts[1] ?? '';
-                const { index, version } = entry.picture;
+                const { index, fingerprint } = entry.picture;
                 const src = isActive
-                  ? `${serverUrl}/music/embedded-artwork?path=${encodeURIComponent(trackPath)}&index=${index}&v=${version}`
+                  ? `${serverUrl}/music/embedded-artwork?path=${encodeURIComponent(trackPath)}&index=${index}&fingerprint=${fingerprint}`
                   : null;
                 return (
                   <EmbeddedArtworkRow
