@@ -2227,27 +2227,25 @@ export function removeMusicStagingPoolTracks(
     if (paths.length === 0) {
       return;
     }
-    const fileStore = $.getCurrentFS(getState());
+    const server = $.getCurrentServer(getState());
 
-    const removed: string[] = [];
-    const isBatch = paths.length > 1;
-    let messageGeneration: number | undefined;
-    for (let i = 0; i < paths.length; i++) {
-      if (isBatch) {
-        messageGeneration = dispatch(
-          addMessage({
-            message: `Removing ${i + 1} / ${paths.length} tracks`,
-            progress: { loaded: i, total: paths.length },
-            generation: messageGeneration,
-          }),
-        );
+    const messageGeneration =
+      paths.length > 1
+        ? dispatch(addMessage({ message: `Removing ${paths.length} tracks` }))
+        : undefined;
+    let removed: string[] = [];
+    try {
+      const res = await fetch(`${server.url}/music/delete-tracks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths }),
+      });
+      if (!res.ok) {
+        throw new Error(await res.text());
       }
-      try {
-        await fileStore.delete(paths[i]);
-        removed.push(paths[i]);
-      } catch (error) {
-        console.error(error);
-      }
+      removed = ((await res.json()) as T.DeleteTracksResponse).deleted;
+    } catch (error) {
+      console.error(error);
     }
     if (messageGeneration !== undefined) {
       dispatch(Plain.dismissMessage(messageGeneration));
