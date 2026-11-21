@@ -234,9 +234,20 @@ export const TrackEditorPanel = React.forwardRef<
   const [formState, setFormState] = React.useState<DetailFieldValues>(
     emptyDetailFieldValues,
   );
-  const [tagsState, setTagsState] = React.useState<TrackTagsLoadState>({
-    status: 'loading',
-  });
+  function getCachedTagsState(path: string | null): TrackTagsLoadState {
+    const cached = path && $.getMusicTrackTagsCache(getState()).get(path);
+    return cached && cached.full
+      ? { status: 'loaded', data: cached.data }
+      : { status: 'loading' };
+  }
+  const [tagsState, setTagsState] = React.useState<TrackTagsLoadState>(() =>
+    getCachedTagsState(trackPath),
+  );
+  const [tagsStatePath, setTagsStatePath] = React.useState(trackPath);
+  if (tagsStatePath !== trackPath) {
+    setTagsStatePath(trackPath);
+    setTagsState(getCachedTagsState(trackPath));
+  }
   const [baselineFormState, setBaselineFormState] =
     React.useState<DetailFieldValues>(emptyDetailFieldValues);
   const [formPlaceholders, setFormPlaceholders] =
@@ -405,7 +416,7 @@ export const TrackEditorPanel = React.forwardRef<
     setFormState(presentation.values);
     setBaselineFormState(presentation.values);
     setFormPlaceholders(presentation.placeholders);
-    setTagsState({ status: 'loading' });
+    setTagsState(getCachedTagsState(trackPath));
     setBulkTagsState(isBulkEdit ? { status: 'loading' } : { status: 'idle' });
     setIsSaving(false);
     setCloseConfirmPending(false);

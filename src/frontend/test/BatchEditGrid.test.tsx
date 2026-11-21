@@ -4,6 +4,7 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { $, A, T } from 'frontend';
 import {
+  buildJpegBytes,
   buildMp3WithTags,
   clearMusicMount,
   renderMusicApp,
@@ -513,5 +514,84 @@ describe('<BatchEditGrid> with real server', () => {
 
     getCellText('Song A');
     expect(await fetchIndexTrack('/a.mp3')).toBeTruthy();
+  }, 30_000);
+
+  it('mounts one embedded artwork image per row visited while scrubbing, with no tag refetch', async () => {
+    const jpeg = buildJpegBytes(2_048);
+    for (const [name, track] of [
+      ['a', 1],
+      ['b', 2],
+      ['c', 3],
+    ] as const) {
+      await writeTrack(`${name}.mp3`, {
+        title: `Song ${name.toUpperCase()}`,
+        album: 'Album A',
+        track,
+        picture: { mimeType: 'image/jpeg', data: jpeg },
+      });
+    }
+    const { store } = await setup();
+    await openBatchEdit(store, ['/a.mp3', '/b.mp3', '/c.mp3'], 'Song A');
+
+    const artworkLoads: string[] = [];
+    const seenImages = new WeakMap<HTMLImageElement, string>();
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        const images = [...Array.from(record.addedNodes), record.target]
+          .filter((node): node is Element => node instanceof Element)
+          .flatMap((node) => [
+            node,
+            ...Array.from(node.querySelectorAll('img')),
+          ])
+          .filter((node): node is HTMLImageElement => node.matches('img'));
+        for (const img of images) {
+          const src = img.getAttribute('src') ?? '';
+          if (
+            src.includes('/music/embedded-artwork') &&
+            seenImages.get(img) !== src
+          ) {
+            seenImages.set(img, src);
+            artworkLoads.push(src);
+          }
+        }
+      }
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['src'],
+    });
+    const tagFetches: string[] = [];
+    const realFetch = globalThis.fetch;
+    jest.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes('/music/track-tags')) {
+        tagFetches.push(`${url} ${String(init?.body ?? '')}`);
+      }
+      return realFetch(input, init);
+    });
+
+    fireEvent.click(getCellText('Song A'));
+    const grid = screen.getByRole('grid', { name: 'Batch edit tracks' });
+    grid.focus();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Artwork' }));
+    await act(async () => {
+      await waitForNetworkIdle();
+    });
+
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowUp']) {
+      fireEvent.keyDown(document.body, { key });
+      await act(async () => {
+        await waitForNetworkIdle();
+      });
+    }
+    observer.disconnect();
+
+    const loadedPaths = artworkLoads.map((src) =>
+      decodeURIComponent(new URL(src).searchParams.get('path') ?? ''),
+    );
+    expect(tagFetches).toEqual([]);
+    expect(loadedPaths).toEqual(['/b.mp3', '/c.mp3', '/b.mp3', '/a.mp3']);
   }, 30_000);
 });
