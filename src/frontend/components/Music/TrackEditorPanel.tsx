@@ -1,6 +1,6 @@
 import * as React from 'react';
 import * as Router from 'react-router-dom';
-import { $$, A, Hooks, T } from 'frontend';
+import { $, $$, A, Hooks, T } from 'frontend';
 import { Tabs } from 'frontend/components/Tabs';
 import { getDirName, getGeneration, getPathFileName } from 'frontend/utils';
 import { ArtworkTab, type PendingArtwork } from './ArtworkTab';
@@ -26,10 +26,9 @@ import {
 } from 'shared/music';
 import type {
   FolderArtworkFile,
-  TrackTagsResponse,
   WriteFolderArtworkResponse,
 } from 'shared/@types/shared';
-import { useSaveTrackTags } from 'frontend/hooks/music';
+import { useLoadTrackTags, useSaveTrackTags } from 'frontend/hooks/music';
 import './EditTrackModal.css';
 
 const DETAIL_GROUP_ORDER: DetailFieldGroup[] = [
@@ -230,6 +229,7 @@ export const TrackEditorPanel = React.forwardRef<
   const fsSlug = $$.getCurrentFileStoreSlug();
   const navigate = Router.useNavigate();
   const dispatch = Hooks.useDispatch();
+  const { getState } = Hooks.useStore();
 
   const [formState, setFormState] = React.useState<DetailFieldValues>(
     emptyDetailFieldValues,
@@ -258,6 +258,7 @@ export const TrackEditorPanel = React.forwardRef<
   const pendingCommitsRef = React.useRef(0);
   const failureMessageGeneration = React.useRef(getGeneration());
   const saveTrackTags = useSaveTrackTags(trackSource);
+  const cacheTrackTags = useLoadTrackTags();
   const [closeConfirmPending, setCloseConfirmPending] = React.useState(false);
   const [pendingArtwork, setPendingArtwork] =
     React.useState<PendingArtwork | null>(null);
@@ -265,16 +266,6 @@ export const TrackEditorPanel = React.forwardRef<
     React.useState<PendingArtwork | null>(null);
   const artworkPreviewUrls = React.useRef<string[]>([]);
   const tagRequestId = React.useRef(0);
-  const singleAbortControllerRef = React.useRef<AbortController | null>(null);
-  const bulkAbortControllerRef = React.useRef<AbortController | null>(null);
-  const bulkTagsByPathRef = React.useRef(
-    new Map<string, T.TrackTagsBatchEntry>(),
-  );
-  function abortBulkTagLoad() {
-    bulkAbortControllerRef.current?.abort();
-    bulkAbortControllerRef.current = null;
-  }
-
   function getIndexDetailPresentation() {
     return aggregateDetailFieldValues(editTracks, null, 'index');
   }
@@ -301,34 +292,38 @@ export const TrackEditorPanel = React.forwardRef<
       return;
     }
     const requestId = ++tagRequestId.current;
-    singleAbortControllerRef.current?.abort();
-    const abortController = new AbortController();
-    singleAbortControllerRef.current = abortController;
+    const readCached = () => {
+      const cached = $.getMusicTrackTagsCache(getState()).get(trackPath);
+      return cached?.full ? cached.data : null;
+    };
+    const cachedData = readCached();
+    if (cachedData) {
+      dispatch(A.touchMusicTrackTagsCache([trackPath]));
+      setTagsState({ status: 'loaded', data: cachedData });
+      return;
+    }
     setTagsState({ status: 'loading' });
     try {
-      const res = await fetch(
-        `${server.url}/music/track-tags?path=${encodeURIComponent(trackPath)}`,
-        { signal: abortController.signal },
-      );
-      if (!res.ok) {
-        throw new Error(`${res.status} ${res.statusText}`);
+      await cacheTrackTags([trackPath], { full: true });
+      const data = readCached();
+      if (!data) {
+        throw new Error('Unable to read tags.');
       }
-      const data = (await res.json()) as TrackTagsResponse;
       if (requestId === tagRequestId.current) {
         setTagsState({ status: 'loaded', data });
       }
     } catch (err: unknown) {
-      if (
-        requestId === tagRequestId.current &&
-        !abortController.signal.aborted
-      ) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      if (requestId === tagRequestId.current) {
         setTagsState({
           status: 'error',
           message: err instanceof Error ? err.message : 'Unknown error',
         });
       }
     }
-  }, [trackPath, server.url, isBulkEdit]);
+  }, [trackPath, isBulkEdit, cacheTrackTags, dispatch, getState]);
 
   const bulkTrackKey = selectedTrackPaths.join('\0');
 
@@ -338,40 +333,33 @@ export const TrackEditorPanel = React.forwardRef<
     }
     const requestId = ++tagRequestId.current;
     const currentTracks = editTracksRef.current;
-    abortBulkTagLoad();
-
-    const abortController = new AbortController();
-    bulkAbortControllerRef.current = abortController;
-    bulkTagsByPathRef.current = new Map();
     setBulkTagsState({ status: 'loading' });
     try {
-      const res = await fetch(`${server.url}/music/track-tags-batch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          paths: currentTracks.map((track) => track.path),
-        }),
-        signal: abortController.signal,
-      });
-      if (!res.ok) {
-        throw new Error(`${res.status} ${res.statusText}`);
+      const paths = currentTracks.map((track) => track.path);
+      const isCached = (path: string) =>
+        $.getMusicTrackTagsCache(getState()).has(path);
+      if (!paths.every(isCached)) {
+        await cacheTrackTags(paths);
       }
-      const { tags, errors } = (await res.json()) as T.TrackTagsBatchResponse;
-      bulkTagsByPathRef.current = new Map(Object.entries(tags));
-      if (requestId === tagRequestId.current) {
-        if (abortController.signal.aborted) {
-          return;
+      const cache = $.getMusicTrackTagsCache(getState());
+      const tagsByPath = new Map<string, T.TrackTagsBatchEntry>();
+      for (const { path } of currentTracks) {
+        const cached = cache.get(path);
+        if (cached) {
+          tagsByPath.set(path, cached.data);
         }
-        if (errors.length > 0) {
+      }
+      dispatch(A.touchMusicTrackTagsCache([...tagsByPath.keys()]));
+      if (requestId === tagRequestId.current) {
+        if (tagsByPath.size < currentTracks.length) {
           setBulkTagsState({
             status: 'error',
-            failed: errors.length,
+            failed: currentTracks.length - tagsByPath.size,
             total: currentTracks.length,
           });
           resetBulkFormFromIndex();
           return;
         }
-        const tagsByPath = bulkTagsByPathRef.current;
         const presentation = aggregateDetailFieldValues(
           currentTracks,
           tagsByPath,
@@ -383,10 +371,7 @@ export const TrackEditorPanel = React.forwardRef<
         setFormPlaceholders(presentation.placeholders);
       }
     } catch (err: unknown) {
-      if (
-        err instanceof Error &&
-        (err.name === 'AbortError' || abortController.signal.aborted)
-      ) {
+      if (err instanceof Error && err.name === 'AbortError') {
         return;
       }
       if (requestId === tagRequestId.current) {
@@ -397,17 +382,15 @@ export const TrackEditorPanel = React.forwardRef<
         });
         resetBulkFormFromIndex();
       }
-    } finally {
-      if (bulkAbortControllerRef.current === abortController) {
-        bulkAbortControllerRef.current = null;
-      }
     }
   }, [
     isBulkEdit,
     bulkTrackKey,
     resolvedEditTrackKey,
     bulkLoadAttempt,
-    server.url,
+    cacheTrackTags,
+    dispatch,
+    getState,
   ]);
 
   // Reset the form from TrackMetadata when the track changes, before paint so a
@@ -424,7 +407,6 @@ export const TrackEditorPanel = React.forwardRef<
     setFormPlaceholders(presentation.placeholders);
     setTagsState({ status: 'loading' });
     setBulkTagsState(isBulkEdit ? { status: 'loading' } : { status: 'idle' });
-    abortBulkTagLoad();
     setIsSaving(false);
     setCloseConfirmPending(false);
     setPendingArtwork(null);
@@ -448,9 +430,6 @@ export const TrackEditorPanel = React.forwardRef<
     }
     return () => {
       tagRequestId.current++;
-      singleAbortControllerRef.current?.abort();
-      singleAbortControllerRef.current = null;
-      abortBulkTagLoad();
     };
   }, [isBulkEdit, loadTrackTags, loadBulkTrackTags]);
 
@@ -557,7 +536,6 @@ export const TrackEditorPanel = React.forwardRef<
       return;
     }
     if (bulkTagsState.status === 'loading') {
-      abortBulkTagLoad();
       onClose();
       return;
     }
@@ -871,12 +849,14 @@ export const TrackEditorPanel = React.forwardRef<
           embedded.has(t.path) ? { ...t, hasEmbeddedArtwork: true } : t,
         ),
       );
+      dispatch(A.invalidateMusicTrackTagsCache(embeddedPaths));
       void loadTrackTags();
     },
-    [updateTracks, tracks, loadTrackTags],
+    [updateTracks, tracks, loadTrackTags, dispatch],
   );
   const handleEmbeddedArtworkRemoved = React.useCallback(
     (removedPath: string) => {
+      dispatch(A.invalidateMusicTrackTagsCache([removedPath]));
       updateTracks(
         tracks.map((t) =>
           t.path === removedPath ? { ...t, hasEmbeddedArtwork: false } : t,

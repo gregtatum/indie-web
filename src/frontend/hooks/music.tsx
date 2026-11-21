@@ -14,6 +14,7 @@ import type {
 import { compareTracksDefault, folderArtworkFields } from 'shared/music';
 import {
   applyIndexedTrackChanges,
+  loadTrackTags,
   writeTrackTagsInChunks,
   type MusicTrackSource,
 } from 'frontend/logic/music/metadata';
@@ -596,6 +597,26 @@ function SaveFailureMessage({
   );
 }
 
+export function useLoadTrackTags() {
+  const dispatch = Hooks.useDispatch();
+  const { getState } = Hooks.useStore();
+  const serverUrl = $$.getCurrentServer().url;
+
+  return React.useCallback(
+    (paths: string[], options?: { full?: boolean }) =>
+      loadTrackTags(
+        {
+          serverUrl,
+          getCache: () => $.getMusicTrackTagsCache(getState()),
+          addToCache: (entries) => dispatch(A.addMusicTrackTagsCache(entries)),
+        },
+        paths,
+        options,
+      ),
+    [serverUrl, dispatch, getState],
+  );
+}
+
 interface SaveTrackTagsResult {
   isSaved: boolean;
   updatedPaths: Set<string>;
@@ -626,6 +647,7 @@ export function useSaveTrackTags(trackSource: MusicTrackSource) {
           onChunk: (response) => {
             const chunkPaths = new Set(response.updated);
             response.updated.forEach((path) => updatedPaths.add(path));
+            dispatch(A.invalidateMusicTrackTagsCache(response.updated));
             currentTracks = currentTracks.map((track) =>
               chunkPaths.has(track.path)
                 ? applyIndexedTrackChanges(track, changes)

@@ -222,6 +222,11 @@ export interface TrackAudioInfo {
 
 export interface TrackTagsBatchRequest {
   paths: string[];
+  /**
+   * Read the same data as /track-tags (audio info, every frame) rather than the
+   * trimmed entry the bulk editor needs.
+   */
+  full?: boolean;
 }
 
 export type TrackTagsBatchEntry = Pick<
@@ -231,6 +236,11 @@ export type TrackTagsBatchEntry = Pick<
 
 export interface TrackTagsBatchResponse {
   tags: Record<string, TrackTagsBatchEntry>;
+  errors: Array<{ path: string; message: string }>;
+}
+
+export interface TrackTagsFullBatchResponse {
+  tags: Record<string, TrackTagsResponse>;
   errors: Array<{ path: string; message: string }>;
 }
 

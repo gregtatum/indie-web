@@ -43,6 +43,12 @@ export function getMusicBatchEditTrackPaths(state: State): string[] | null {
   return getMusic(state).batchEditTrackPaths;
 }
 
+export function getMusicTrackTagsCache(
+  state: State,
+): ReadonlyMap<string, T.CachedTrackTags> {
+  return getMusic(state).trackTagsCache;
+}
+
 export function getMusicStagingPool(state: State): T.TrackMetadata[] {
   return getMusic(state).stagingPool;
 }

@@ -235,6 +235,61 @@ function batchEditTrackPaths(
   }
 }
 
+export const TRACK_TAGS_CACHE_LIMIT = 5000;
+
+type TrackTagsCache = ReadonlyMap<string, T.CachedTrackTags>;
+
+/**
+ * An LRU keyed by track path. Map iteration order is insertion order, so the
+ * first key is always the least recently used.
+ */
+function trackTagsCache(
+  state: TrackTagsCache = new Map(),
+  action: T.Action,
+): TrackTagsCache {
+  switch (action.type) {
+    case 'add-music-track-tags-cache': {
+      const next = new Map(state);
+      for (const [path, entry] of Object.entries(action.entries)) {
+        const existing = next.get(path);
+        next.delete(path);
+        next.set(path, existing?.full && !entry.full ? existing : entry);
+      }
+      for (const path of next.keys()) {
+        if (next.size <= TRACK_TAGS_CACHE_LIMIT) {
+          break;
+        }
+        next.delete(path);
+      }
+      return next;
+    }
+    case 'touch-music-track-tags-cache': {
+      const next = new Map(state);
+      for (const path of action.paths) {
+        const entry = next.get(path);
+        if (entry) {
+          next.delete(path);
+          next.set(path, entry);
+        }
+      }
+      return next;
+    }
+    case 'invalidate-music-track-tags-cache': {
+      const next = new Map(state);
+      for (const path of action.paths) {
+        next.delete(path);
+      }
+      return next;
+    }
+    case 'set-music-batch-edit-track-paths':
+      return action.paths === null ? new Map() : state;
+    case 'view-music':
+      return new Map();
+    default:
+      return state;
+  }
+}
+
 function stagingPool(
   state: T.TrackMetadata[] = [],
   action: T.Action,
@@ -432,6 +487,7 @@ function musicServerId(
 const combinedMusicReducer = combineReducers({
   editTrackPath,
   batchEditTrackPaths,
+  trackTagsCache,
   stagingPool,
   stagingView,
   editTab,

@@ -504,6 +504,23 @@ export function setMusicBatchEditTrackPaths(paths: string[] | null) {
   return { type: 'set-music-batch-edit-track-paths' as const, paths };
 }
 
+export function addMusicTrackTagsCache(
+  entries: Record<string, T.CachedTrackTags>,
+) {
+  return { type: 'add-music-track-tags-cache' as const, entries };
+}
+
+export function touchMusicTrackTagsCache(paths: string[]) {
+  return { type: 'touch-music-track-tags-cache' as const, paths };
+}
+
+export function invalidateMusicTrackTagsCache(paths: Iterable<string>) {
+  return {
+    type: 'invalidate-music-track-tags-cache' as const,
+    paths: [...paths],
+  };
+}
+
 export function setMusicStagingPool(tracks: T.TrackMetadata[]) {
   return { type: 'set-music-staging-pool' as const, tracks };
 }

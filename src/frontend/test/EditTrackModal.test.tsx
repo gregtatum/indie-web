@@ -255,6 +255,45 @@ describe('<EditTrackModal> with real server', () => {
     fetchSpy.mockRestore();
   }, 30_000);
 
+  it('reuses cached tags when the bulk selection changes', async () => {
+    await writeAlbumA();
+    await writeTrack('c.mp3', {
+      title: 'Song C',
+      artist: 'Artist C',
+      albumArtist: 'Album Artist A',
+      album: 'Album A',
+      genre: 'Rock',
+      track: 3,
+    });
+    await scanViaApi();
+    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+    const { store } = await renderMusicApp({
+      server: getServer(),
+      search: '?track=1-2&edit=%2Fa.mp3',
+    });
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText('Artist') as HTMLInputElement).disabled,
+      ).toBe(false);
+    });
+
+    await act(async () => {
+      store.dispatch(A.setMusicSelectedTracks(['/a.mp3', '/b.mp3', '/c.mp3']));
+      await waitForNetworkIdle();
+    });
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText('Artist') as HTMLInputElement).disabled,
+      ).toBe(false);
+    });
+
+    const batchPaths = fetchSpy.mock.calls
+      .filter(([input]) => String(input).endsWith('/music/track-tags-batch'))
+      .map(([, init]) => JSON.parse(String(init?.body)).paths);
+    expect(batchPaths).toEqual([['/a.mp3', '/b.mp3'], ['/c.mp3']]);
+    fetchSpy.mockRestore();
+  }, 30_000);
+
   it('allows editing the artist field', async () => {
     await writeTrack('a.mp3', { title: 'Song A', artist: 'Artist A' });
     await setup();

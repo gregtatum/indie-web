@@ -5,6 +5,8 @@ import {
   FolderMetadata,
   DownloadedTextFile,
   DownloadedBlob,
+  TrackTagsBatchEntry,
+  TrackTagsResponse,
 } from 'shared';
 
 // prettier-ignore
@@ -343,4 +345,7 @@ export type MusicPanelType = 'genre' | 'artist' | 'album';
 
 export type MusicRepeatMode = 'off' | 'all' | 'one';
 export type MusicEditTab = 'details' | 'artwork' | 'id3';
+export type CachedTrackTags =
+  | { full: false; data: TrackTagsBatchEntry }
+  | { full: true; data: TrackTagsResponse };
 export type MusicStagingView = 'staging' | 'organize';

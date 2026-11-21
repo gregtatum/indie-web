@@ -24,7 +24,6 @@ import {
   useMusicTestServer,
   waitForNetworkIdle,
 } from './utils/music';
-import { expectConsoleError } from './utils/setupAfterEnv';
 
 function loadZipJs(): typeof import('@zip.js/zip.js') {
   Object.assign(globalThis, jest.requireActual('node:stream/web'));
@@ -1034,7 +1033,6 @@ describe('drag-and-drop import & organize', () => {
         { fileName: 'b.mp3', tags: { title: 'Kaneda', artist: 'Geinoh' } },
       ]);
       await rm(join(getServer().mountDir, '.music-staging', 'b.mp3'));
-      expectConsoleError((args) => String(args[0]).includes('[music-server]'));
 
       await copyArtistAndPasteIntoAll(store, 'Pink Floyd');
 

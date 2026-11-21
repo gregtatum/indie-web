@@ -1,10 +1,13 @@
 import type {
   TrackMetadata,
   TrackTagsBatchEntry,
+  TrackTagsBatchResponse,
+  TrackTagsFullBatchResponse,
   TrackTagsResponse,
   TrackTagUpdate,
   WriteTrackTagsResponse,
 } from 'shared/@types/shared';
+import type { CachedTrackTags } from 'frontend/@types/app';
 import {
   PREFER_COMPOSER_GROUPING_TAG_DESCRIPTION,
   parseBooleanTagValue,
@@ -440,6 +443,194 @@ export async function writeTrackTags(
   }
   const data = (await res.json()) as WriteTrackTagsResponse;
   return new Set(data.updated);
+}
+
+export const FETCH_TRACK_TAGS_CHUNK_SIZE = 50;
+const FETCH_TRACK_TAGS_CONCURRENCY = 2;
+
+export interface TrackTagsLoaderContext {
+  serverUrl: string;
+  getCache: () => ReadonlyMap<string, CachedTrackTags>;
+  addToCache: (entries: Record<string, CachedTrackTags>) => void;
+}
+
+interface QueuedLoad {
+  context: TrackTagsLoaderContext;
+  paths: string[];
+  promise: Promise<void>;
+  settle: { resolve: () => void; reject: (error: unknown) => void };
+}
+
+const inFlight = new Map<string, Promise<void>>();
+const queued: Record<'bulk' | 'full', QueuedLoad | null> = {
+  bulk: null,
+  full: null,
+};
+const waiting: Array<() => void> = [];
+let active = 0;
+let controller = new AbortController();
+
+function inFlightKey(path: string, full: boolean) {
+  return `${full ? 'full' : 'bulk'}\0${path}`;
+}
+
+async function acquireSlot(): Promise<void> {
+  if (active < FETCH_TRACK_TAGS_CONCURRENCY) {
+    active++;
+    return;
+  }
+  await new Promise<void>((resolve) => waiting.push(resolve));
+}
+
+function releaseSlot() {
+  const next = waiting.shift();
+  if (next) {
+    next();
+  } else {
+    active--;
+  }
+}
+
+async function fetchChunkTags(
+  context: TrackTagsLoaderContext,
+  paths: string[],
+  full: boolean,
+  signal: AbortSignal,
+): Promise<void> {
+  await acquireSlot();
+  try {
+    const res = await fetch(`${context.serverUrl}/music/track-tags-batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths, full }),
+      signal,
+    });
+    if (!res.ok) {
+      throw new Error(`${res.status} ${res.statusText}`);
+    }
+    if (signal.aborted) {
+      return;
+    }
+    const entries: Record<string, CachedTrackTags> = {};
+    if (full) {
+      const { tags } = (await res.json()) as TrackTagsFullBatchResponse;
+      for (const [path, data] of Object.entries(tags)) {
+        entries[path] = { full: true, data };
+      }
+    } else {
+      const { tags } = (await res.json()) as TrackTagsBatchResponse;
+      for (const [path, data] of Object.entries(tags)) {
+        entries[path] = { full: false, data };
+      }
+    }
+    if (!signal.aborted) {
+      context.addToCache(entries);
+    }
+  } finally {
+    releaseSlot();
+  }
+}
+
+function fetchChunk(
+  context: TrackTagsLoaderContext,
+  paths: string[],
+  full: boolean,
+): Promise<void> {
+  const request: Promise<void> = fetchChunkTags(
+    context,
+    paths,
+    full,
+    controller.signal,
+  ).finally(() => {
+    for (const path of paths) {
+      if (inFlight.get(inFlightKey(path, full)) === request) {
+        inFlight.delete(inFlightKey(path, full));
+      }
+    }
+  });
+  for (const path of paths) {
+    inFlight.set(inFlightKey(path, full), request);
+  }
+  return request;
+}
+
+function flushQueue(full: boolean) {
+  const kind = full ? 'full' : 'bulk';
+  const load = queued[kind];
+  queued[kind] = null;
+  if (!load) {
+    return;
+  }
+  const requests: Promise<void>[] = [];
+  for (
+    let start = 0;
+    start < load.paths.length;
+    start += FETCH_TRACK_TAGS_CHUNK_SIZE
+  ) {
+    requests.push(
+      fetchChunk(
+        load.context,
+        load.paths.slice(start, start + FETCH_TRACK_TAGS_CHUNK_SIZE),
+        full,
+      ),
+    );
+  }
+  Promise.all(requests).then(load.settle.resolve, load.settle.reject);
+}
+
+function enqueue(
+  context: TrackTagsLoaderContext,
+  path: string,
+  full: boolean,
+): Promise<void> {
+  const kind = full ? 'full' : 'bulk';
+  let load = queued[kind];
+  if (!load) {
+    const settle = {} as QueuedLoad['settle'];
+    const promise = new Promise<void>((resolve, reject) => {
+      settle.resolve = resolve;
+      settle.reject = reject;
+    });
+    load = { context, paths: [], promise, settle };
+    queued[kind] = load;
+    queueMicrotask(() => flushQueue(full));
+  }
+  load.paths.push(path);
+  inFlight.set(inFlightKey(path, full), load.promise);
+  return load.promise;
+}
+
+/**
+ * Fills the cache with tags for these paths, fetching only what's missing.
+ * Requests outlive the caller, so a superseded load still warms the cache.
+ */
+export async function loadTrackTags(
+  context: TrackTagsLoaderContext,
+  paths: string[],
+  { full = false }: { full?: boolean } = {},
+): Promise<void> {
+  const cache = context.getCache();
+  const pending = new Set<Promise<void>>();
+  for (const path of paths) {
+    const cached = cache.get(path);
+    if (cached && (cached.full || !full)) {
+      continue;
+    }
+    pending.add(
+      inFlight.get(inFlightKey(path, full)) ?? enqueue(context, path, full),
+    );
+  }
+  await Promise.all(pending);
+}
+
+export function abortTrackTagsLoads() {
+  controller.abort();
+  controller = new AbortController();
+  inFlight.clear();
+  for (const kind of ['bulk', 'full'] as const) {
+    queued[kind]?.settle.reject(new DOMException('Aborted', 'AbortError'));
+    queued[kind] = null;
+  }
 }
 
 export const WRITE_TRACK_TAGS_CHUNK_SIZE = 10;

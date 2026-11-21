@@ -488,12 +488,14 @@ export function musicRoute(mountPath: MountPath) {
    */
   route.post(
     '/track-tags-batch',
-    async (req): Promise<T.TrackTagsBatchResponse> => {
-      const { paths } = req.body as T.TrackTagsBatchRequest;
+    async (
+      req,
+    ): Promise<T.TrackTagsBatchResponse | T.TrackTagsFullBatchResponse> => {
+      const { paths, full } = req.body as T.TrackTagsBatchRequest;
       if (!Array.isArray(paths) || paths.length === 0) {
         throw new ClientError('Missing or empty paths array.');
       }
-      const entries = new Array<T.TrackTagsBatchEntry | Error>(paths.length);
+      const entries = new Array<T.TrackTagsResponse | Error>(paths.length);
       let nextIndex = 0;
       const workers = Array.from(
         { length: Math.min(TRACK_TAGS_BATCH_CONCURRENCY, paths.length) },
@@ -501,7 +503,9 @@ export function musicRoute(mountPath: MountPath) {
           while (nextIndex < paths.length) {
             const index = nextIndex++;
             try {
-              entries[index] = await readTrackTagsForBulkEdit(paths[index]);
+              entries[index] = full
+                ? await readTrackTags(paths[index])
+                : await readTrackTagsForBulkEdit(paths[index]);
             } catch (error) {
               console.error(error);
               entries[index] =
@@ -514,7 +518,7 @@ export function musicRoute(mountPath: MountPath) {
       );
       await Promise.all(workers);
 
-      const tags: T.TrackTagsBatchResponse['tags'] = {};
+      const tags: T.TrackTagsFullBatchResponse['tags'] = {};
       const errors: T.TrackTagsBatchResponse['errors'] = [];
       paths.forEach((path, index) => {
         const entry = entries[index];

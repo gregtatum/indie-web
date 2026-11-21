@@ -6,11 +6,12 @@ import { persistedState } from 'frontend/logic/persisted-state';
 import {
   BATCH_EDIT_COLUMN_KEYS,
   BATCH_EDIT_COLUMNS,
+  abortTrackTagsLoads,
   type BatchEditColumn,
   type BatchEditColumnKey,
   type MusicTrackSource,
 } from 'frontend/logic/music/metadata';
-import { useSaveTrackTags } from 'frontend/hooks/music';
+import { useLoadTrackTags, useSaveTrackTags } from 'frontend/hooks/music';
 import { getTrackCapabilities } from 'shared/music';
 import {
   ColumnResizeHandle,
@@ -23,6 +24,8 @@ const COL_MIN_WIDTH = 60;
 const FLEX_MIN_WIDTH = 100; // matches minmax(100px, 1fr) on the flex column
 const BATCH_EDIT_GAP = 12; // matches --music-gap CSS variable
 const BATCH_EDIT_PADDING_H = 12; // matches --music-padding-h CSS variable
+
+const PREFETCH_TAGS_NEIGHBORS = 5;
 
 const PREFERRED_FLEX_COLUMN: BatchEditColumnKey = 'title';
 
@@ -292,6 +295,30 @@ export function BatchEditGrid({ trackPaths, trackSource }: BatchEditGridProps) {
   columnsRef.current = columns;
   const rowOrderRef = React.useRef(rowOrder);
   rowOrderRef.current = rowOrder;
+
+  const loadTrackTags = useLoadTrackTags();
+  React.useEffect(() => abortTrackTagsLoads, []);
+  const prefetchedPathsRef = React.useRef({
+    bulk: new Set<string>(),
+    full: new Set<string>(),
+  });
+  const isSingleSelection = selectedPaths.length === 1;
+  React.useEffect(() => {
+    const prefetched =
+      prefetchedPathsRef.current[isSingleSelection ? 'full' : 'bulk'];
+    const focusIndex =
+      focusedPath === null ? -1 : rowOrder.indexOf(focusedPath);
+    if (focusIndex === -1 || prefetched.has(focusedPath!)) {
+      return;
+    }
+    const windowPaths = rowOrder.slice(
+      Math.max(0, focusIndex - PREFETCH_TAGS_NEIGHBORS),
+      focusIndex + PREFETCH_TAGS_NEIGHBORS + 1,
+    );
+    windowPaths.forEach((path) => prefetched.add(path));
+    loadTrackTags(windowPaths, { full: isSingleSelection }).catch(() => {});
+  }, [focusedPath, rowOrder, isSingleSelection, loadTrackTags]);
+
   const tracksByPathRef = React.useRef(tracksByPath);
   tracksByPathRef.current = tracksByPath;
 
