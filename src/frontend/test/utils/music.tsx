@@ -166,7 +166,7 @@ export function buildPngBytes(size = 4_096): Buffer {
 
 /**
  * Writes a `Folder.jpg` (or `Folder.png`) into an album directory under the
- * mount so the server serves real folder artwork and its HEAD size.
+ * mount so the server serves real folder artwork and its size.
  */
 export async function writeFolderArtwork(
   server: MusicTestServer,

@@ -693,6 +693,9 @@ describe('drag-and-drop import & organize', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
       });
+      await act(async () => {
+        await waitForNetworkIdle();
+      });
 
       expect(
         (await screen.findAllByText('Album artwork')).length,
@@ -1197,6 +1200,9 @@ describe('drag-and-drop import & organize', () => {
       });
       await act(async () => {
         fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
+      });
+      await act(async () => {
+        await waitForNetworkIdle();
       });
     }
 

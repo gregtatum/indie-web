@@ -263,6 +263,7 @@ export const TrackEditorPanel = React.forwardRef<
     React.useState<PendingArtwork | null>(null);
   const artworkPreviewUrls = React.useRef<string[]>([]);
   const tagRequestId = React.useRef(0);
+  const singleAbortControllerRef = React.useRef<AbortController | null>(null);
   const bulkAbortControllerRef = React.useRef<AbortController | null>(null);
   const bulkTagsByPathRef = React.useRef(
     new Map<string, T.TrackTagsBatchEntry>(),
@@ -298,10 +299,14 @@ export const TrackEditorPanel = React.forwardRef<
       return;
     }
     const requestId = ++tagRequestId.current;
+    singleAbortControllerRef.current?.abort();
+    const abortController = new AbortController();
+    singleAbortControllerRef.current = abortController;
     setTagsState({ status: 'loading' });
     try {
       const res = await fetch(
         `${server.url}/music/track-tags?path=${encodeURIComponent(trackPath)}`,
+        { signal: abortController.signal },
       );
       if (!res.ok) {
         throw new Error(`${res.status} ${res.statusText}`);
@@ -311,7 +316,10 @@ export const TrackEditorPanel = React.forwardRef<
         setTagsState({ status: 'loaded', data });
       }
     } catch (err: unknown) {
-      if (requestId === tagRequestId.current) {
+      if (
+        requestId === tagRequestId.current &&
+        !abortController.signal.aborted
+      ) {
         setTagsState({
           status: 'error',
           message: err instanceof Error ? err.message : 'Unknown error',
@@ -438,6 +446,8 @@ export const TrackEditorPanel = React.forwardRef<
     }
     return () => {
       tagRequestId.current++;
+      singleAbortControllerRef.current?.abort();
+      singleAbortControllerRef.current = null;
       abortBulkTagLoad();
     };
   }, [isBulkEdit, loadTrackTags, loadBulkTrackTags]);
@@ -882,7 +892,7 @@ export const TrackEditorPanel = React.forwardRef<
             (tag) =>
               !(
                 tag.id === 'APIC' &&
-                tag.binary !== undefined &&
+                tag.picture !== undefined &&
                 !tag.value.startsWith('-->')
               ),
           ),

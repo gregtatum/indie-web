@@ -740,6 +740,9 @@ describe('<EditTrackModal> with real server', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
     });
+    await act(async () => {
+      await waitForNetworkIdle();
+    });
 
     expect(
       (await screen.findAllByText('Album artwork')).length,
@@ -790,6 +793,9 @@ describe('<EditTrackModal> with real server', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
     });
+    await act(async () => {
+      await waitForNetworkIdle();
+    });
 
     const dialog = getDialog('Album A');
     expect(
@@ -837,6 +843,9 @@ describe('<EditTrackModal> with real server', () => {
     );
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
+    });
+    await act(async () => {
+      await waitForNetworkIdle();
     });
 
     expect(await screen.findByText('Mixed folder artwork')).toBeTruthy();
@@ -906,6 +915,9 @@ describe('<EditTrackModal> with real server', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
     });
+    await act(async () => {
+      await waitForNetworkIdle();
+    });
 
     const dialog = getDialog('Song A');
     const result = await within(dialog).findByRole('button', {
@@ -951,6 +963,9 @@ describe('<EditTrackModal> with real server', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
     });
+    await act(async () => {
+      await waitForNetworkIdle();
+    });
     expect(
       await within(getDialog('Song A')).findByText(/Folder\.jpg/),
     ).toBeTruthy();
@@ -970,6 +985,9 @@ describe('<EditTrackModal> with real server', () => {
     await openEditModal('Song A');
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
+    });
+    await act(async () => {
+      await waitForNetworkIdle();
     });
 
     const dialog = getDialog('Song A');
@@ -1007,6 +1025,9 @@ describe('<EditTrackModal> with real server', () => {
     await openEditModal('Song A');
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
+    });
+    await act(async () => {
+      await waitForNetworkIdle();
     });
 
     const dialog = getDialog('Song A');
@@ -1076,6 +1097,9 @@ describe('<EditTrackModal> with real server', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
     });
+    await act(async () => {
+      await waitForNetworkIdle();
+    });
 
     const dialog = getDialog('Nested One');
     const reason =
@@ -1124,6 +1148,9 @@ describe('<EditTrackModal> with real server', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
     });
+    await act(async () => {
+      await waitForNetworkIdle();
+    });
     const dialog = getDialog('Nested One');
     await act(async () => {
       fireEvent.click(
@@ -1155,6 +1182,9 @@ describe('<EditTrackModal> with real server', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
     });
+    await act(async () => {
+      await waitForNetworkIdle();
+    });
     const dialog = getDialog('Fixture Title');
     expect(within(dialog).queryByText('Embedded in this file')).toBeNull();
     await act(async () => {
@@ -1184,6 +1214,9 @@ describe('<EditTrackModal> with real server', () => {
     await openEditModal('Only One');
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));
+    });
+    await act(async () => {
+      await waitForNetworkIdle();
     });
     const dialog = getDialog('Only One');
 

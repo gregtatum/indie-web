@@ -62,19 +62,6 @@ function formatBytes(bytes: number): string {
 }
 
 /**
- * Decoded byte length of a base64 string, ignoring padding.
- */
-function base64ByteLength(b64: string): number {
-  let length = Math.floor((b64.length * 3) / 4);
-  if (b64.endsWith('==')) {
-    length -= 2;
-  } else if (b64.endsWith('=')) {
-    length -= 1;
-  }
-  return length;
-}
-
-/**
  * Join the non-empty parts of a middot-separated metadata run.
  */
 function metaLine(parts: Array<string | null | undefined>): string {
@@ -826,6 +813,7 @@ function ArtworkDropZone({
 
 function AlbumArtwork({
   src,
+  isActive,
   isPending,
   fileName,
   dirName,
@@ -839,6 +827,7 @@ function AlbumArtwork({
   children,
 }: {
   src: string;
+  isActive: boolean;
   isPending: boolean;
   fileName: string;
   dirName: string;
@@ -862,6 +851,9 @@ function AlbumArtwork({
     let cancelled = false;
     setSizeBytes(null);
     setDimensions(null);
+    if (!isActive) {
+      return undefined;
+    }
     fetch(src, { method: 'HEAD' })
       .then((res) => {
         const header = res.ok ? res.headers.get('content-length') : null;
@@ -874,7 +866,28 @@ function AlbumArtwork({
     return () => {
       cancelled = true;
     };
-  }, [src]);
+  }, [src, isActive]);
+
+  let albumImage: React.ReactNode;
+  if (imgError) {
+    albumImage = (
+      <div className="artworkSectionError">Unable to load image</div>
+    );
+  } else if (isActive) {
+    albumImage = (
+      <SizedArtworkImage
+        src={src}
+        onLoad={(img) =>
+          setDimensions(`${img.naturalWidth} × ${img.naturalHeight}`)
+        }
+        onError={() => setImgError(true)}
+      />
+    );
+  } else {
+    albumImage = (
+      <div className="artworkSectionImage artworkSectionImageLoading" />
+    );
+  }
 
   return (
     <div className="artworkAlbumLayout">
@@ -884,17 +897,7 @@ function AlbumArtwork({
         canEdit={canEditFolderArtwork}
         onSaved={onFolderArtworkWritten}
       >
-        {imgError ? (
-          <div className="artworkSectionError">Unable to load image</div>
-        ) : (
-          <SizedArtworkImage
-            src={src}
-            onLoad={(img) =>
-              setDimensions(`${img.naturalWidth} × ${img.naturalHeight}`)
-            }
-            onError={() => setImgError(true)}
-          />
-        )}
+        {albumImage}
       </ArtworkDropZone>
       <div className="artworkAlbumInfo">
         <div className="artworkAlbumHeading">Album artwork</div>
@@ -939,7 +942,7 @@ function EmbeddedArtworkRow({
   onSetAsAlbumArtwork,
   onRemoved,
 }: {
-  src: string;
+  src: string | null;
   format: string;
   pictureType: string;
   sizeBytes: number;
@@ -963,7 +966,7 @@ function EmbeddedArtworkRow({
       >
         <span className="disclosureChevron" aria-hidden="true" />
         <span className="artworkEmbeddedThumb">
-          {!imgError && (
+          {src && !imgError && (
             <img
               src={src}
               alt=""
@@ -1003,7 +1006,7 @@ function EmbeddedArtworkRow({
               onRemoved={onRemoved}
             />
           </div>
-          {!imgError && (
+          {src && !imgError && (
             <img className="artworkSectionImage" src={src} alt="" />
           )}
           {pictureType && (
@@ -1043,6 +1046,7 @@ export function ArtworkTab({
   const navigate = Router.useNavigate();
   const version = $$.getMusicFolderArtworkVersion();
   const activeTab = $$.getMusicEditTab();
+  const isActive = activeTab === 'artwork';
   const itunesInitialQuery =
     artistHint?.trim().toLowerCase() === albumHint?.trim().toLowerCase()
       ? (albumHint ?? '')
@@ -1051,7 +1055,7 @@ export function ArtworkTab({
   useFolderArtworkPaste({
     trackPath,
     canEdit: canEditFolderArtwork,
-    isActive: () => activeTab === 'artwork',
+    isActive: () => isActive,
     onPasteImage: (blob) =>
       onStageArtwork({
         data: blob,
@@ -1084,7 +1088,7 @@ export function ArtworkTab({
         default:
       }
     }
-    if ((hasPendingArtwork || canRedoArtwork) && activeTab === 'artwork') {
+    if ((hasPendingArtwork || canRedoArtwork) && isActive) {
       document.addEventListener('keydown', onKeyDown);
     }
     return () => document.removeEventListener('keydown', onKeyDown);
@@ -1105,11 +1109,8 @@ export function ArtworkTab({
     }
     return tagsState.data.blocks
       .flatMap((block) => block.tags)
-      .filter(
-        (tag) =>
-          (tag.id === 'APIC' || tag.id === 'covr') && tag.binary !== undefined,
-      )
-      .map((tag) => ({ value: tag.value, binary: tag.binary! }))
+      .filter((tag) => tag.picture !== undefined)
+      .map((tag) => ({ value: tag.value, picture: tag.picture! }))
       .filter((entry) => !entry.value.startsWith('-->'));
   }, [hideEmbeddedArtwork, tagsState]);
 
@@ -1199,7 +1200,7 @@ export function ArtworkTab({
             <ItunesArtworkSearchPanel
               key={trackPath}
               initialQuery={itunesInitialQuery}
-              autoSearch={activeTab === 'artwork' && !emptyMessage}
+              autoSearch={isActive && !emptyMessage}
               onStage={onStageArtwork}
             />
           )}
@@ -1214,6 +1215,7 @@ export function ArtworkTab({
         <div className="artworkBlock">
           <div className="artworkBlockLabel">Album artwork</div>
           <AlbumArtwork
+            isActive={isActive}
             src={
               pendingArtwork?.previewUrl ??
               (version ? `${folderArtworkUrl}&v=${version}` : folderArtworkUrl)
@@ -1273,17 +1275,17 @@ export function ArtworkTab({
                 const parts = entry.value.split(' — ');
                 const rawMime = parts[0] ?? '';
                 const pictureType = parts[1] ?? '';
-                const mimeType = rawMime.startsWith('image/')
-                  ? rawMime
-                  : 'image/jpeg';
-                const src = `data:${mimeType};base64,${entry.binary}`;
+                const { index, version } = entry.picture;
+                const src = isActive
+                  ? `${serverUrl}/music/embedded-artwork?path=${encodeURIComponent(trackPath)}&index=${index}&v=${version}`
+                  : null;
                 return (
                   <EmbeddedArtworkRow
                     key={i}
                     src={src}
                     format={rawMime}
                     pictureType={pictureType}
-                    sizeBytes={base64ByteLength(entry.binary)}
+                    sizeBytes={entry.picture.size}
                     trackPath={trackPath}
                     serverUrl={serverUrl}
                     canEditFolderArtwork={canEditFolderArtwork}
