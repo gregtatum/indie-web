@@ -8,6 +8,8 @@ import type { T } from '../index.ts';
 import {
   createTestServer,
   buildMp3WithNativeBlocks,
+  buildMp3WithTags,
+  MINIMAL_JPEG,
   withLogs,
   getBytesAfterId3,
 } from './helpers.ts';
@@ -267,19 +269,20 @@ describe('POST /music/track-tags-batch', () => {
   after(() => server.close());
 
   it(
-    'returns the same tags as the single-track route and reports unreadable paths without failing the rest',
+    'returns what the bulk editor reads, without cover art bytes, and reports unreadable paths without failing the rest',
     withLogs(['ENOENT'], async () => {
       await writeFile(
         join(server.mountDir, 'one.mp3'),
-        buildMp3WithNativeBlocks({
-          id3v2Blocks: [{ version: 3, frames: [{ id: 'TIT2', text: 'One' }] }],
+        buildMp3WithTags({
+          title: 'One',
+          genre: 'Jazz',
+          preferComposerGrouping: 'true',
+          apic: MINIMAL_JPEG,
         }),
       );
       await writeFile(
         join(server.mountDir, 'two.mp3'),
-        buildMp3WithNativeBlocks({
-          id3v2Blocks: [{ version: 3, frames: [{ id: 'TIT2', text: 'Two' }] }],
-        }),
+        buildMp3WithTags({ title: 'Two' }),
       );
 
       const res = await fetch(`${server.baseUrl}/music/track-tags-batch`, {
@@ -294,14 +297,34 @@ describe('POST /music/track-tags-batch', () => {
 
       assert.deepEqual(Object.keys(body.tags).sort(), ['/one.mp3', '/two.mp3']);
       assert.deepEqual(
-        body.tags['/one.mp3'],
-        await getTrackTags(server, '/one.mp3'),
-      );
-      assert.equal(body.tags['/two.mp3'].resolved.TIT2, 'Two');
-      assert.deepEqual(
         body.errors.map((error) => error.path),
         ['/missing.mp3'],
       );
+
+      const single = await getTrackTags(server, '/one.mp3');
+      assert.deepEqual(body.tags['/one.mp3'].resolved, single.resolved);
+      assert.equal(body.tags['/one.mp3'].resolved.TCON, 'Jazz');
+      assert.equal(body.tags['/two.mp3'].resolved.TIT2, 'Two');
+
+      assert.ok(
+        single.blocks.some((block) =>
+          block.tags.some((tag) => tag.binary !== undefined),
+        ),
+        'the single-track route still carries the cover art',
+      );
+      assert.ok(!JSON.stringify(body).includes('"binary"'));
+      assert.deepEqual(body.tags['/one.mp3'].blocks, [
+        {
+          format: 'ID3v2.3',
+          tags: [
+            {
+              id: 'TXXX:indie-web:prefer-composer-grouping',
+              value: 'true',
+            },
+          ],
+        },
+      ]);
+      assert.deepEqual(body.tags['/two.mp3'].blocks, []);
     }),
   );
 

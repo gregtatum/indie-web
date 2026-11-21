@@ -15,6 +15,7 @@ import {
   APP_FRAME_IDS,
   MUSIC_INDEX_FILENAME,
   MUSIC_INDEX_VERSION,
+  PREFER_COMPOSER_GROUPING_TAG_DESCRIPTION,
   resolveTagValue,
   isStagedPath,
 } from '../../shared/music.ts';
@@ -323,15 +324,12 @@ export function musicRoute(mountPath: MountPath) {
    * human-readable strings. Binary values (e.g. embedded pictures) are
    * represented as '[binary]'. Grouped by tag format (e.g. 'ID3v2.4', 'vorbis').
    */
-  async function readTrackTags(
-    clientPath: string,
-  ): Promise<T.TrackTagsResponse> {
+  async function parseTrackTags(clientPath: string, duration: boolean) {
     const resolvedPath = mountPath.resolve(clientPath);
     if (!resolvedPath) {
       throw new ClientError('Invalid path.');
     }
-    const meta = await parseFile(resolvedPath, { duration: true });
-    const stats = await fs.stat(resolvedPath);
+    const meta = await parseFile(resolvedPath, { duration });
     const blocks = serializeTagBlocks(meta.native ?? {});
     const resolved: Record<string, string> = {};
     for (const frameId of APP_FRAME_IDS) {
@@ -340,6 +338,17 @@ export function musicRoute(mountPath: MountPath) {
         resolved[frameId] = value;
       }
     }
+    return { resolvedPath, meta, blocks, resolved };
+  }
+
+  async function readTrackTags(
+    clientPath: string,
+  ): Promise<T.TrackTagsResponse> {
+    const { resolvedPath, meta, blocks, resolved } = await parseTrackTags(
+      clientPath,
+      /* duration */ true,
+    );
+    const stats = await fs.stat(resolvedPath);
     const { format } = meta;
     const audio: T.TrackAudioInfo = {
       container: format.container ?? null,
@@ -353,6 +362,29 @@ export function musicRoute(mountPath: MountPath) {
     return { blocks, resolved, audio };
   }
 
+  const BULK_EDIT_BLOCK_FRAME_ID = `TXXX:${PREFER_COMPOSER_GROUPING_TAG_DESCRIPTION}`;
+
+  async function readTrackTagsForBulkEdit(
+    clientPath: string,
+  ): Promise<T.TrackTagsBatchEntry> {
+    const { blocks, resolved } = await parseTrackTags(
+      clientPath,
+      /* duration */ false,
+    );
+    return {
+      resolved,
+      blocks: blocks
+        .map((block) => ({
+          format: block.format,
+          tags: block.tags.filter(
+            (tag) =>
+              tag.id === BULK_EDIT_BLOCK_FRAME_ID && tag.binary === undefined,
+          ),
+        }))
+        .filter((block) => block.tags.length > 0),
+    };
+  }
+
   route.get('/track-tags', async (req): Promise<T.TrackTagsResponse> => {
     const clientPath = req.query.path;
     if (typeof clientPath !== 'string' || !clientPath) {
@@ -362,7 +394,8 @@ export function musicRoute(mountPath: MountPath) {
   });
 
   /**
-   * Reads the raw tags for many tracks in one request. Per-track failures are
+   * Reads the tags the bulk editor needs for many tracks in one request, without
+   * binary data or audio info. Per-track failures are
    * reported in `errors` and do not prevent the other tracks from loading.
    */
   route.post(
@@ -376,7 +409,7 @@ export function musicRoute(mountPath: MountPath) {
       const errors: T.TrackTagsBatchResponse['errors'] = [];
       for (const path of paths) {
         try {
-          tags[path] = await readTrackTags(path);
+          tags[path] = await readTrackTagsForBulkEdit(path);
         } catch (error) {
           console.error(error);
           errors.push({

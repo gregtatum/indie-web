@@ -200,8 +200,13 @@ export interface TrackTagsBatchRequest {
   paths: string[];
 }
 
+export type TrackTagsBatchEntry = Pick<
+  TrackTagsResponse,
+  'blocks' | 'resolved'
+>;
+
 export interface TrackTagsBatchResponse {
-  tags: Record<string, TrackTagsResponse>;
+  tags: Record<string, TrackTagsBatchEntry>;
   errors: Array<{ path: string; message: string }>;
 }
 

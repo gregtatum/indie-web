@@ -2,7 +2,6 @@ import * as React from 'react';
 import * as Router from 'react-router-dom';
 import { $$, A, Hooks, T } from 'frontend';
 import { Tabs } from 'frontend/components/Tabs';
-import { throttle } from 'shared/utils';
 import { getDirName, getGeneration, getPathFileName } from 'frontend/utils';
 import { ArtworkTab, type PendingArtwork } from './ArtworkTab';
 import { FileTab } from './FileTab';
@@ -38,7 +37,6 @@ const DETAIL_GROUP_ORDER: DetailFieldGroup[] = [
 ];
 
 const BULK_LIVE_TAGS_CUTOFF = 200;
-const BULK_PROGRESS_UPDATE_INTERVAL = 150;
 export const BULK_SMALL_LOAD_NOTICE_DELAY = 1500;
 const TEXT_MIXED_PLACEHOLDER = 'Mixed';
 const UNSUPPORTED_FRAME_TITLE = 'Not supported for this file type.';
@@ -68,8 +66,8 @@ export interface TrackEditorPanelHandle {
 
 type BulkTagsState =
   | { status: 'idle' }
-  | { status: 'loading'; loaded: number; total: number }
-  | { status: 'loaded'; tagsByPath: Map<string, TrackTagsResponse> }
+  | { status: 'loading' }
+  | { status: 'loaded'; tagsByPath: Map<string, T.TrackTagsBatchEntry> }
   | { status: 'skipped' }
   | { status: 'error'; failed: number; total: number };
 
@@ -97,7 +95,7 @@ function getIndexedDetailValue(
 
 function aggregateDetailFieldValues(
   tracks: T.TrackMetadata[],
-  tagsByPath: Map<string, TrackTagsResponse> | null,
+  tagsByPath: Map<string, T.TrackTagsBatchEntry> | null,
   source: 'index' | 'tags',
 ): DetailFormPresentation {
   const values = emptyDetailFieldValues();
@@ -272,31 +270,14 @@ export const TrackEditorPanel = React.forwardRef<
   const artworkPreviewUrls = React.useRef<string[]>([]);
   const tagRequestId = React.useRef(0);
   const bulkAbortControllerRef = React.useRef<AbortController | null>(null);
-  const bulkTagsByPathRef = React.useRef(new Map<string, TrackTagsResponse>());
-  const bulkProgressRef = React.useRef({ loaded: 0, failed: 0, total: 0 });
-  const bulkProgressRequestIdRef = React.useRef<number | null>(null);
-  const bulkLoadingNoticeTimeoutRef = React.useRef<number | null>(null);
-  const bulkProgressCommit = React.useMemo(
-    () =>
-      throttle((requestId: number) => {
-        if (
-          requestId !== tagRequestId.current ||
-          requestId !== bulkProgressRequestIdRef.current
-        ) {
-          return;
-        }
-        const { loaded, total } = bulkProgressRef.current;
-        setBulkTagsState({ status: 'loading', loaded, total });
-      }, BULK_PROGRESS_UPDATE_INTERVAL),
-    [],
+  const bulkTagsByPathRef = React.useRef(
+    new Map<string, T.TrackTagsBatchEntry>(),
   );
-
+  const bulkLoadingNoticeTimeoutRef = React.useRef<number | null>(null);
   function abortBulkTagLoad() {
     bulkAbortControllerRef.current?.abort();
     bulkAbortControllerRef.current = null;
-    bulkProgressRequestIdRef.current = null;
     clearBulkLoadingNoticeDelay();
-    bulkProgressCommit.cancel();
     setShowBulkLoadingNotice(false);
   }
 
@@ -336,16 +317,7 @@ export const TrackEditorPanel = React.forwardRef<
     abortBulkTagLoad();
     resetBulkFormFromIndex();
     bulkTagsByPathRef.current = new Map();
-    bulkProgressRef.current = {
-      loaded: 0,
-      failed: 0,
-      total: editTracks.length,
-    };
-    setBulkTagsState({
-      status: 'loading',
-      loaded: 0,
-      total: editTracks.length,
-    });
+    setBulkTagsState({ status: 'loading' });
     scheduleBulkLoadingNotice(editTracks.length);
     setBulkForceLoadAll(true);
   }
@@ -412,18 +384,8 @@ export const TrackEditorPanel = React.forwardRef<
 
     const abortController = new AbortController();
     bulkAbortControllerRef.current = abortController;
-    bulkProgressRequestIdRef.current = requestId;
     bulkTagsByPathRef.current = new Map();
-    bulkProgressRef.current = {
-      loaded: 0,
-      failed: 0,
-      total: currentTracks.length,
-    };
-    setBulkTagsState({
-      status: 'loading',
-      loaded: 0,
-      total: currentTracks.length,
-    });
+    setBulkTagsState({ status: 'loading' });
     scheduleBulkLoadingNotice(currentTracks.length);
     try {
       const res = await fetch(`${server.url}/music/track-tags-batch`, {
@@ -439,17 +401,15 @@ export const TrackEditorPanel = React.forwardRef<
       }
       const { tags, errors } = (await res.json()) as T.TrackTagsBatchResponse;
       bulkTagsByPathRef.current = new Map(Object.entries(tags));
-      bulkProgressRef.current.failed = errors.length;
       if (requestId === tagRequestId.current) {
         if (abortController.signal.aborted) {
           return;
         }
-        if (bulkProgressRef.current.failed > 0) {
-          bulkProgressRequestIdRef.current = null;
+        if (errors.length > 0) {
           clearBulkLoadingNoticeDelay();
           setBulkTagsState({
             status: 'error',
-            failed: bulkProgressRef.current.failed,
+            failed: errors.length,
             total: currentTracks.length,
           });
           resetBulkFormFromIndex();
@@ -461,7 +421,6 @@ export const TrackEditorPanel = React.forwardRef<
           tagsByPath,
           'tags',
         );
-        bulkProgressRequestIdRef.current = null;
         clearBulkLoadingNoticeDelay();
         setShowBulkLoadingNotice(false);
         setBulkTagsState({ status: 'loaded', tagsByPath });
@@ -477,11 +436,10 @@ export const TrackEditorPanel = React.forwardRef<
         return;
       }
       if (requestId === tagRequestId.current) {
-        bulkProgressRequestIdRef.current = null;
         clearBulkLoadingNoticeDelay();
         setBulkTagsState({
           status: 'error',
-          failed: Math.max(1, bulkProgressRef.current.failed),
+          failed: currentTracks.length,
           total: currentTracks.length,
         });
         resetBulkFormFromIndex();
@@ -511,11 +469,7 @@ export const TrackEditorPanel = React.forwardRef<
     setBaselineFormState(presentation.values);
     setFormPlaceholders(presentation.placeholders);
     setTagsState({ status: 'loading' });
-    setBulkTagsState(
-      isBulkEdit
-        ? { status: 'loading', loaded: 0, total: editTracks.length }
-        : { status: 'idle' },
-    );
+    setBulkTagsState(isBulkEdit ? { status: 'loading' } : { status: 'idle' });
     setShowBulkLoadingNotice(false);
     setBulkForceLoadAll(false);
     abortBulkTagLoad();
@@ -1055,10 +1009,6 @@ export const TrackEditorPanel = React.forwardRef<
     bulkTagsState.status === 'loading' &&
     showBulkLoadingNotice
   ) {
-    const progress =
-      bulkTagsState.total === 0
-        ? 0
-        : (bulkTagsState.loaded / bulkTagsState.total) * 100;
     detailsNotices.push(
       <div
         key="bulk-loading"
@@ -1067,13 +1017,13 @@ export const TrackEditorPanel = React.forwardRef<
       >
         <div className="editTrackModalIndexNoticeLoading">
           <span className="editTrackModalIndexNoticeText">
-            Loading tags: {bulkTagsState.loaded} / {bulkTagsState.total}
+            Loading tags for {editTracks.length} tracks…
           </span>
-          <div className="editTrackModalLoadProgress" aria-hidden="true">
-            <div
-              className="editTrackModalLoadProgressFill"
-              style={{ width: `${progress}%` }}
-            />
+          <div
+            className="editTrackModalLoadProgress indeterminate"
+            aria-hidden="true"
+          >
+            <div className="editTrackModalLoadProgressFill" />
           </div>
         </div>
       </div>,

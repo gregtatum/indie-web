@@ -131,7 +131,11 @@
   height: 100%;
   border-radius: 4px;
   background: var(--primary-color);
-  transition: width 120ms linear;
+}
+
+.editTrackModalLoadProgress.indeterminate .editTrackModalLoadProgressFill {
+  width: 40%;
+  animation: musicLoadingSlide 1.8s ease-in-out infinite;
 }
 
 .editTrackModalIndexNoticeButton {

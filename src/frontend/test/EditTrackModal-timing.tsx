@@ -351,7 +351,7 @@ describe('edit track modal — loading and error states', () => {
     await act(async () => {
       jest.advanceTimersByTime(1);
     });
-    expect(screen.getByText('Loading tags: 0 / 2')).toBeTruthy();
+    expect(screen.getByText('Loading tags for 2 tracks…')).toBeTruthy();
   });
 
   it('skips live tag loading above the bulk cutoff', async () => {
@@ -583,7 +583,7 @@ describe('edit track modal — loading and error states', () => {
     const resetAlbumInput = screen.getByLabelText('Album') as HTMLInputElement;
     expect(resetAlbumInput.value).toBe('Album A');
     expect(resetAlbumInput.disabled).toBe(true);
-    expect(screen.getByText('Loading tags: 0 / 201')).toBeTruthy();
+    expect(screen.getByText('Loading tags for 201 tracks…')).toBeTruthy();
 
     await waitFor(() => {
       expect(signals.length).toBeGreaterThan(0);

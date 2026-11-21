@@ -1,5 +1,6 @@
 import type {
   TrackMetadata,
+  TrackTagsBatchEntry,
   TrackTagsResponse,
   TrackTagUpdate,
   WriteTrackTagsResponse,
@@ -38,7 +39,7 @@ const priorityIndex = new Map(PRIORITY_IDS.map((id, i) => [id, i]));
  * set.
  */
 function firstTagBlockValue(
-  blocks: TrackTagsResponse['blocks'],
+  blocks: TrackTagsBatchEntry['blocks'],
   frameId: string,
 ): string | undefined {
   for (const block of blocks) {
@@ -349,7 +350,7 @@ export function emptyDetailFieldValues(): DetailFieldValues {
 
 export function detailFieldValues(
   track: TrackMetadata | null,
-  tagsResponse: TrackTagsResponse | null,
+  tagsResponse: TrackTagsBatchEntry | null,
 ): DetailFieldValues {
   const state = emptyDetailFieldValues();
   let filePreferComposerGrouping: boolean | null = null;
