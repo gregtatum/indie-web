@@ -10,6 +10,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.10.2] - 2026-11-21
+
 ### Changed
 
 - Embedded cover art is no longer sent inside the `/music/track-tags` JSON. It
@@ -195,7 +197,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 - Initial Docker support for running the server in a container.
 
-[unreleased]: https://github.com/gregtatum/indie-web/compare/v3.10.1...HEAD
+[unreleased]: https://github.com/gregtatum/indie-web/compare/v3.10.2...HEAD
+[3.10.2]: https://github.com/gregtatum/indie-web/compare/v3.10.1...v3.10.2
 [3.10.1]: https://github.com/gregtatum/indie-web/compare/v3.10.0...v3.10.1
 [3.10.0]: https://github.com/gregtatum/indie-web/compare/v3.9.0...v3.10.0
 [3.9.0]: https://github.com/gregtatum/indie-web/compare/v3.8.0...v3.9.0
