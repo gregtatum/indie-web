@@ -114,9 +114,9 @@ export interface TrackMetadata {
   mtime: string;
   /** Client path to an artwork image file in the album directory, or null if none found. */
   folderArtworkPath: string | null;
-  /** The fingerprint of the folder artwork file. Null when there is no artwork, or the index predates this field. */
+  /** Null when there is no artwork, or the index predates this field. */
   folderArtworkFingerprint: string | null;
-  /** The size in bytes of the folder artwork file. Null when there is no artwork, or the index predates this field. */
+  /** Null when there is no artwork, or the index predates this field. */
   folderArtworkSize: number | null;
   /** True if the audio file contains at least one embedded APIC artwork frame. */
   hasEmbeddedArtwork: boolean;
@@ -170,9 +170,9 @@ export interface FolderArtworkFile {
   /** Client path of the image file (e.g. /Artist/Album/Folder.jpg). */
   path: string;
   /**
-   * Identifies the file's current state, and changes whenever the file is
-   * modified. Requests for the image pass it so the response can be cached
-   * until the file changes.
+   * Identifies the file's current state, and changes whenever the file does.
+   * It is made from the file's size and modification time, see
+   * `getFileFingerprint` in `src/server/music/logic.ts`.
    */
   fingerprint: string;
   /** Size of the image file in bytes. */

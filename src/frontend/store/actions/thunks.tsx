@@ -2036,8 +2036,12 @@ async function uploadToStagingPool(
   let finishedBytes = 0;
   for (let i = 0; i < mp3Files.length; i++) {
     const path = `/.music-staging/${filenames[i]}`;
-    await fileStore.saveBlob(path, 'add', mp3Files[i], (bytes) =>
-      onProgress(finishedBytes + bytes),
+    await fileStore.saveBlob(
+      path,
+      'add',
+      mp3Files[i],
+      (bytes) => onProgress(finishedBytes + bytes),
+      { skipCache: true },
     );
     finishedBytes += mp3Files[i].size;
     trackPaths.push(path);
@@ -2061,7 +2065,9 @@ async function uploadStagingFolderArtwork(
 ): Promise<string> {
   const extension = artworkFile.type === 'image/png' ? 'png' : 'jpg';
   const path = `/.music-staging/.artwork/${crypto.randomUUID()}/Folder.${extension}`;
-  await fileStore.saveBlob(path, 'add', artworkFile);
+  await fileStore.saveBlob(path, 'add', artworkFile, undefined, {
+    skipCache: true,
+  });
   return path;
 }
 
@@ -2586,7 +2592,9 @@ export function commitStagingPoolTracks(
         }
         try {
           if (!artworkBlob) {
-            artworkBlob = (await fileStore.loadBlob(stagingArtworkPath)).blob;
+            artworkBlob = (
+              await fileStore.loadBlob(stagingArtworkPath, { skipCache: true })
+            ).blob;
           }
           folderArtworkByDestFolder.set(
             destFolder,

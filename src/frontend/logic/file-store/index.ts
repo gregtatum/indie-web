@@ -2,6 +2,11 @@ import { T } from 'frontend';
 import type { WorkerClient } from 'frontend/worker/client';
 import { persistedState } from 'frontend/logic/persisted-state';
 
+export interface BlobCacheOptions {
+  /** Keep this blob out of the local cache. */
+  skipCache?: boolean;
+}
+
 export abstract class FileStore {
   // Await on this during initialization.
   cachePromise?: Promise<void>;
@@ -16,6 +21,7 @@ export abstract class FileStore {
     mode: T.SaveMode,
     contents: Blob,
     onProgress?: (uploadedBytes: number) => void,
+    options?: BlobCacheOptions,
   ): Promise<T.FileMetadata>;
 
   saveText(
@@ -30,7 +36,10 @@ export abstract class FileStore {
     );
   }
 
-  abstract loadBlob(path: string): Promise<T.BlobFile>;
+  abstract loadBlob(
+    path: string,
+    options?: BlobCacheOptions,
+  ): Promise<T.BlobFile>;
 
   loadText(path: string): Promise<T.TextFile> {
     return this.loadBlob(path).then(async ({ metadata, blob }) => {
@@ -60,9 +69,10 @@ export abstract class FileStore {
     metadata: T.FileMetadata,
     mode: T.SaveMode,
     blob: Blob,
+    options?: BlobCacheOptions,
   ): void {
     const cache = this.cache;
-    if (!cache) {
+    if (!cache || options?.skipCache) {
       return;
     }
     cache

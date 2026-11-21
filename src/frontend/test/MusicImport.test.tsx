@@ -9,6 +9,8 @@ import { act } from 'react';
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { $, A, T } from 'frontend';
+import { getServerCacheKey } from 'frontend/logic/file-store';
+import { ensureExists } from 'frontend/utils';
 import { persistedState } from 'frontend/logic/persisted-state';
 import {
   ORGANIZATION_PRESET_TEMPLATES,
@@ -1844,6 +1846,43 @@ describe('drag-and-drop import & organize', () => {
       const tracks = $.getMusicTracks(store.getState());
       const movedTrack = tracks.find((t) => t.path === expectedPath);
       expect(movedTrack?.folderArtworkPath).toBe(expectedFolderArtworkPath);
+    }, 30_000);
+
+    it('keeps staged tracks and covers out of the local file cache', async () => {
+      const { store, testServer } = await renderMusicApp({
+        server: getServer(),
+      });
+      await scanLibrary();
+      await act(async () => {
+        store.dispatch(
+          A.setFileStoreCacheEnabled(getServerCacheKey(testServer.id), true),
+        );
+      });
+      const fileStore = $.getCurrentFS(store.getState());
+      await fileStore.cachePromise;
+      const cache = ensureExists(fileStore.cache, 'The cache was not enabled.');
+
+      await fileStore.saveBlob('/cache-control.txt', 'add', new Blob(['x']));
+      await waitFor(async () => expect(await cache.getFileCount()).toBe(1));
+
+      await dropFolders(
+        [
+          {
+            name: 'Meddle',
+            tracks: [{ fileName: 'a1.mp3', tags: { title: 'One', ...albumA } }],
+            coverSize: 2500,
+          },
+        ],
+        store,
+      );
+      await organizeAll();
+      await clickDone();
+      await waitFor(() => {
+        expect(screen.queryByText(/Organize ·/)).toBeNull();
+      });
+
+      expect(await cache.isCached('/cache-control.txt')).toBe(true);
+      expect(await cache.getFileCount()).toBe(1);
     }, 30_000);
 
     it('splits a shared folder cover across every distinct destination folder its tracks land in', async () => {

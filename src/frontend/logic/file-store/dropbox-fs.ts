@@ -1,5 +1,9 @@
 import { Dropbox, files } from 'dropbox';
-import { FileStoreError, FileStore } from 'frontend/logic/file-store';
+import {
+  FileStoreError,
+  FileStore,
+  type BlobCacheOptions,
+} from 'frontend/logic/file-store';
 import { T } from 'frontend';
 import type { WorkerClient } from 'frontend/worker/client';
 import { openIDBFS } from './indexeddb-fs';
@@ -70,6 +74,8 @@ export class DropboxFS extends FileStore {
     pathOrMetadata: string | T.FileMetadata,
     mode: T.SaveMode,
     contents: any,
+    _onProgress?: (uploadedBytes: number) => void,
+    options?: BlobCacheOptions,
   ): Promise<T.FileMetadata> {
     return this.#dropbox
 
@@ -84,12 +90,12 @@ export class DropboxFS extends FileStore {
 
       .then((response) => {
         const metadata = fixupFileMetadata(response.result);
-        this.cacheBlob(metadata, mode, contents);
+        this.cacheBlob(metadata, mode, contents, options);
         return metadata;
       }, DropboxError.wrap);
   }
 
-  loadBlob(path: string): Promise<T.BlobFile> {
+  loadBlob(path: string, options?: BlobCacheOptions): Promise<T.BlobFile> {
     return this.#dropbox
 
       .filesDownload({ path })
@@ -97,7 +103,7 @@ export class DropboxFS extends FileStore {
       .then((response): T.BlobFile => {
         const metadata = fixupFileMetadata(response.result);
         const blob = (response as T.FilesDownloadResponse).result.fileBlob;
-        this.cacheBlob(metadata, 'overwrite', blob);
+        this.cacheBlob(metadata, 'overwrite', blob, options);
         return { metadata, blob };
       }, DropboxError.wrap);
   }

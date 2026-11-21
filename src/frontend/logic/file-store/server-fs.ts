@@ -1,5 +1,5 @@
 import { type T } from 'frontend';
-import { FileStore } from 'frontend/logic/file-store';
+import { FileStore, type BlobCacheOptions } from 'frontend/logic/file-store';
 import { openIDBFS } from 'frontend/logic/file-store/indexeddb-fs';
 import type { WorkerClient } from 'frontend/worker/client';
 
@@ -77,6 +77,7 @@ export class ServerFS extends FileStore {
     mode: T.SaveMode,
     contents: Blob,
     onProgress?: (uploadedBytes: number) => void,
+    options?: BlobCacheOptions,
   ): Promise<T.FileMetadata> {
     const path =
       typeof pathOrMetadata === 'string' ? pathOrMetadata : pathOrMetadata.path;
@@ -101,12 +102,15 @@ export class ServerFS extends FileStore {
 
     const metadata = await response.json();
     log('saveBlob completed', metadata);
-    this.cacheBlob(metadata, mode, contents);
+    this.cacheBlob(metadata, mode, contents, options);
 
     return metadata;
   }
 
-  async loadBlob(path: string): Promise<T.BlobFile> {
+  async loadBlob(
+    path: string,
+    options?: BlobCacheOptions,
+  ): Promise<T.BlobFile> {
     log('loadBlob requested', path);
     const response = await fetch(`${this.apiBaseUrl}/load-blob`, {
       method: 'POST',
@@ -134,7 +138,7 @@ export class ServerFS extends FileStore {
 
     const blobFile = { metadata, blob };
     log('loadBlob completed', metadata);
-    this.cacheBlob(metadata, 'overwrite', blob);
+    this.cacheBlob(metadata, 'overwrite', blob, options);
 
     return blobFile;
   }
