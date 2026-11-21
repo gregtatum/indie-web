@@ -6,8 +6,6 @@ import {
   type TrackEditorPanelHandle,
 } from './TrackEditorPanel';
 
-export { BULK_SMALL_LOAD_NOTICE_DELAY } from './TrackEditorPanel';
-
 interface Props {
   trackPath: string | null;
   onClose: () => void;

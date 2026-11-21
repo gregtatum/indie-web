@@ -36,11 +36,9 @@ const DETAIL_GROUP_ORDER: DetailFieldGroup[] = [
   'notes',
 ];
 
-export const BULK_SMALL_LOAD_NOTICE_DELAY = 1500;
 const TEXT_MIXED_PLACEHOLDER = 'Mixed';
 const UNSUPPORTED_FRAME_TITLE = 'Not supported for this file type.';
 const NUMBER_MIXED_PLACEHOLDER = '–';
-const NOT_LOADED_PLACEHOLDER = 'Not loaded';
 
 const INDEXED_DETAIL_FIELD_KEYS: Partial<
   Record<DetailFormValueKey, keyof T.TrackMetadata>
@@ -128,7 +126,7 @@ function aggregateDetailFieldValues(
         getIndexedDetailValue(tracks[0], key) === null
       ) {
         values[key] = '';
-        placeholders[key] = NOT_LOADED_PLACEHOLDER;
+        placeholders[key] = '';
         continue;
       }
       const first = perTrackValues[0][key] ?? '';
@@ -244,8 +242,6 @@ export const TrackEditorPanel = React.forwardRef<
   const [bulkTagsState, setBulkTagsState] = React.useState<BulkTagsState>({
     status: 'idle',
   });
-  const [showBulkLoadingNotice, setShowBulkLoadingNotice] =
-    React.useState(false);
   const [bulkLoadAttempt, setBulkLoadAttempt] = React.useState(0);
   const [isSaving, setIsSaving] = React.useState(false);
   const [fieldStatus, setFieldStatus] = React.useState<
@@ -271,28 +267,9 @@ export const TrackEditorPanel = React.forwardRef<
   const bulkTagsByPathRef = React.useRef(
     new Map<string, T.TrackTagsBatchEntry>(),
   );
-  const bulkLoadingNoticeTimeoutRef = React.useRef<number | null>(null);
   function abortBulkTagLoad() {
     bulkAbortControllerRef.current?.abort();
     bulkAbortControllerRef.current = null;
-    clearBulkLoadingNoticeDelay();
-    setShowBulkLoadingNotice(false);
-  }
-
-  function clearBulkLoadingNoticeDelay() {
-    if (bulkLoadingNoticeTimeoutRef.current !== null) {
-      window.clearTimeout(bulkLoadingNoticeTimeoutRef.current);
-      bulkLoadingNoticeTimeoutRef.current = null;
-    }
-  }
-
-  function scheduleBulkLoadingNotice() {
-    clearBulkLoadingNoticeDelay();
-    setShowBulkLoadingNotice(false);
-    bulkLoadingNoticeTimeoutRef.current = window.setTimeout(() => {
-      bulkLoadingNoticeTimeoutRef.current = null;
-      setShowBulkLoadingNotice(true);
-    }, BULK_SMALL_LOAD_NOTICE_DELAY);
   }
 
   function getIndexDetailPresentation() {
@@ -357,7 +334,6 @@ export const TrackEditorPanel = React.forwardRef<
     bulkAbortControllerRef.current = abortController;
     bulkTagsByPathRef.current = new Map();
     setBulkTagsState({ status: 'loading' });
-    scheduleBulkLoadingNotice();
     try {
       const res = await fetch(`${server.url}/music/track-tags-batch`, {
         method: 'POST',
@@ -377,7 +353,6 @@ export const TrackEditorPanel = React.forwardRef<
           return;
         }
         if (errors.length > 0) {
-          clearBulkLoadingNoticeDelay();
           setBulkTagsState({
             status: 'error',
             failed: errors.length,
@@ -392,8 +367,6 @@ export const TrackEditorPanel = React.forwardRef<
           tagsByPath,
           'tags',
         );
-        clearBulkLoadingNoticeDelay();
-        setShowBulkLoadingNotice(false);
         setBulkTagsState({ status: 'loaded', tagsByPath });
         setBaselineFormState(presentation.values);
         setFormState(presentation.values);
@@ -407,7 +380,6 @@ export const TrackEditorPanel = React.forwardRef<
         return;
       }
       if (requestId === tagRequestId.current) {
-        clearBulkLoadingNoticeDelay();
         setBulkTagsState({
           status: 'error',
           failed: currentTracks.length,
@@ -428,8 +400,9 @@ export const TrackEditorPanel = React.forwardRef<
     server.url,
   ]);
 
-  // Reset the form immediately from TrackMetadata when track changes
-  React.useEffect(() => {
+  // Reset the form from TrackMetadata when the track changes, before paint so a
+  // stale form is never shown under the new header.
+  React.useLayoutEffect(() => {
     const presentation = isBulkEdit
       ? aggregateDetailFieldValues(editTracks, null, 'index')
       : {
@@ -441,7 +414,6 @@ export const TrackEditorPanel = React.forwardRef<
     setFormPlaceholders(presentation.placeholders);
     setTagsState({ status: 'loading' });
     setBulkTagsState(isBulkEdit ? { status: 'loading' } : { status: 'idle' });
-    setShowBulkLoadingNotice(false);
     abortBulkTagLoad();
     setIsSaving(false);
     setCloseConfirmPending(false);
@@ -955,31 +927,7 @@ export const TrackEditorPanel = React.forwardRef<
     ? bulkTagsState.status === 'loading'
     : tagsState.status !== 'loaded';
   const detailsNotices: React.ReactNode[] = [];
-  if (
-    isBulkEdit &&
-    bulkTagsState.status === 'loading' &&
-    showBulkLoadingNotice
-  ) {
-    detailsNotices.push(
-      <div
-        key="bulk-loading"
-        className="editTrackModalIndexNotice"
-        role="status"
-      >
-        <div className="editTrackModalIndexNoticeLoading">
-          <span className="editTrackModalIndexNoticeText">
-            Loading tags for {editTracks.length} tracks…
-          </span>
-          <div
-            className="editTrackModalLoadProgress indeterminate"
-            aria-hidden="true"
-          >
-            <div className="editTrackModalLoadProgressFill" />
-          </div>
-        </div>
-      </div>,
-    );
-  } else if (isBulkEdit && bulkTagsState.status === 'error') {
+  if (isBulkEdit && bulkTagsState.status === 'error') {
     detailsNotices.push(
       <div key="bulk-error" className="editTrackModalIndexNotice" role="status">
         <span className="editTrackModalIndexNoticeText">
@@ -1326,6 +1274,19 @@ export const TrackEditorPanel = React.forwardRef<
               </div>
             )}
           </>
+        )}
+        {isBulkEdit && bulkTagsState.status === 'loading' && (
+          <div className="editTrackModalHeaderLoading" role="status">
+            <span className="editTrackModalHeaderLoadingText">
+              Loading tags for {editTracks.length} tracks…
+            </span>
+            <div
+              className="editTrackModalLoadProgress indeterminate"
+              aria-hidden="true"
+            >
+              <div className="editTrackModalLoadProgressFill" />
+            </div>
+          </div>
         )}
       </div>
       <Tabs

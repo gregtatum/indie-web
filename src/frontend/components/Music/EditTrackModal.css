@@ -11,6 +11,7 @@
 }
 
 .editTrackModalHeader {
+  position: relative;
   padding: 20px 48px 20px 24px;
   background: var(--modal-bg);
   border-bottom: 1px solid var(--light-border);
@@ -113,13 +114,6 @@
   line-height: 1.35;
 }
 
-.editTrackModalIndexNoticeLoading {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
-
 .editTrackModalLoadProgress {
   height: 7px;
   overflow: hidden;
@@ -131,6 +125,28 @@
   height: 100%;
   border-radius: 4px;
   background: var(--primary-color);
+}
+
+.editTrackModalHeaderLoading {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  pointer-events: none;
+}
+
+.editTrackModalHeaderLoadingText {
+  position: absolute;
+  right: 24px;
+  bottom: 10px;
+  font-size: var(--font-size-small);
+  color: var(--text-label);
+}
+
+.editTrackModalHeaderLoading .editTrackModalLoadProgress {
+  height: 2px;
+  border-radius: 0;
+  background: transparent;
 }
 
 .editTrackModalLoadProgress.indeterminate .editTrackModalLoadProgressFill {

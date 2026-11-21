@@ -230,6 +230,7 @@ describe('<EditTrackModal> with real server', () => {
   it('reopens a bulk edit from URL params after refresh', async () => {
     await writeAlbumA();
     await scanViaApi();
+    const fetchSpy = jest.spyOn(globalThis, 'fetch');
     await renderMusicApp({
       server: getServer(),
       search: '?track=1-2&edit=%2Fa.mp3',
@@ -244,6 +245,14 @@ describe('<EditTrackModal> with real server', () => {
       ).toBe(false);
     });
     expect(screen.queryByLabelText('Title')).toBeNull();
+    const requestedUrls = fetchSpy.mock.calls.map(([input]) => String(input));
+    expect(
+      requestedUrls.filter((url) => url.includes('/music/track-tags?')),
+    ).toEqual([]);
+    expect(
+      requestedUrls.filter((url) => url.endsWith('/music/track-tags-batch')),
+    ).toHaveLength(1);
+    fetchSpy.mockRestore();
   }, 30_000);
 
   it('allows editing the artist field', async () => {

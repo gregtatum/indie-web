@@ -305,6 +305,7 @@ function useEditModalUrlSync(
   const editFromUrl = searchParams.get('edit');
   const trackParam = searchParams.get('track');
   const filteredTracks = $$.getFilteredMusicTracks();
+  const hasTracks = $$.getMusicTracks().length > 0;
   const tabFromUrl = parseTabFromUrl(searchParams.get('tab'), editFromUrl);
   const canSerializeCurrentEdit = React.useMemo(
     () =>
@@ -330,10 +331,13 @@ function useEditModalUrlSync(
   selectedTrackPathsRef.current = selectedTrackPaths;
 
   React.useEffect(() => {
+    if (editFromUrl && !hasTracks) {
+      return;
+    }
     if (editFromUrl !== editTrackPathRef.current) {
       dispatch(A.setMusicEditTrackPath(editFromUrl));
     }
-  }, [editFromUrl]);
+  }, [editFromUrl, hasTracks]);
 
   React.useEffect(() => {
     const tracksFromUrl = trackPathsFromUrl(trackParam, filteredTracks);

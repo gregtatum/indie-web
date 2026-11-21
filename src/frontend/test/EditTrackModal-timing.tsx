@@ -12,7 +12,6 @@ import { Provider } from 'react-redux';
 import { createStore } from 'frontend/store/create-store';
 import { A, T } from 'frontend';
 import { AppRoutes } from 'frontend/components/App';
-import { BULK_SMALL_LOAD_NOTICE_DELAY } from 'frontend/components/Music/EditTrackModal';
 import fetchMock from '@fetch-mock/jest';
 import { MUSIC_INDEX_VERSION } from 'shared/music';
 
@@ -148,22 +147,6 @@ async function openEditModal(trackText: string) {
     fireEvent.contextMenu(track);
   });
   const editButton = await screen.findByRole('button', { name: 'Edit' });
-  await act(async () => {
-    fireEvent.click(editButton);
-  });
-}
-
-async function openBulkEditModal(store: ReturnType<typeof createStore>) {
-  await act(async () => {
-    store.dispatch(A.setMusicSelectedTracks(['/music/a.mp3', '/music/b.mp3']));
-  });
-  const track = await screen.findByText('Song A');
-  await act(async () => {
-    fireEvent.contextMenu(track);
-  });
-  const editButton = await screen.findByRole('button', {
-    name: 'Edit',
-  });
   await act(async () => {
     fireEvent.click(editButton);
   });
@@ -328,30 +311,6 @@ describe('edit track modal — loading and error states', () => {
       fireEvent.click(saveButton);
     });
     expect(writeRequests).toHaveLength(0);
-  });
-
-  it('defers the bulk loading progress notice for small selections', async () => {
-    jest.useFakeTimers();
-    const { store } = setup(TRACKS, {
-      trackTagsResponse: () => new Promise(() => {}),
-    });
-
-    await openBulkEditModal(store);
-
-    expect(screen.queryByText(/Loading tags/)).toBeNull();
-    expect((screen.getByLabelText('Artist') as HTMLInputElement).disabled).toBe(
-      true,
-    );
-
-    await act(async () => {
-      jest.advanceTimersByTime(BULK_SMALL_LOAD_NOTICE_DELAY - 1);
-    });
-    expect(screen.queryByText(/Loading tags/)).toBeNull();
-
-    await act(async () => {
-      jest.advanceTimersByTime(1);
-    });
-    expect(screen.getByText('Loading tags for 2 tracks…')).toBeTruthy();
   });
 
   it('skips live tag loading above the bulk cutoff', async () => {
