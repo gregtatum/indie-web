@@ -14,7 +14,10 @@ import {
   isTypingTarget,
 } from 'frontend/utils';
 import type { TrackTagsLoadState } from 'frontend/logic/music/metadata';
-import type { EmbedFolderArtworkResponse } from 'shared/@types/shared';
+import type {
+  EmbedFolderArtworkResponse,
+  FolderArtworkFile,
+} from 'shared/@types/shared';
 import { Tooltip } from 'frontend/components/Tooltip';
 import { memoizeLatest } from 'shared/utils';
 
@@ -26,6 +29,7 @@ export interface PendingArtwork {
 
 interface Props {
   folderArtworkUrl: string | null;
+  folderArtworkSize: number | null;
   folderArtworkPath: string | null;
   emptyMessage?: string;
   hideEmbeddedArtwork?: boolean;
@@ -34,7 +38,7 @@ interface Props {
   tagsState: TrackTagsLoadState;
   trackPath: string;
   embeddableTrackPaths: string[];
-  onFolderArtworkWritten: (folderArtworkPath: string) => void;
+  onFolderArtworkWritten: (folderArtwork: FolderArtworkFile) => void;
   onFolderArtworkRemoved?: () => void;
   pendingArtwork: PendingArtwork | null;
   canRedoArtwork: boolean;
@@ -179,8 +183,8 @@ function EmbedIcon() {
 interface ArtworkButtonProps {
   trackPath: string;
   serverUrl: string;
-  /** Called with the written folder artwork path once a save succeeds. */
-  onSaved: (folderArtworkPath: string) => void;
+  /** Called with the written folder artwork once a save succeeds. */
+  onSaved: (folderArtwork: FolderArtworkFile) => void;
 }
 
 function artworkButtonStatus(
@@ -789,7 +793,7 @@ function ArtworkDropZone({
   trackPath: string;
   serverUrl: string;
   canEdit: boolean;
-  onSaved: (folderArtworkPath: string) => void;
+  onSaved: (folderArtwork: FolderArtworkFile) => void;
   children: React.ReactNode;
 }) {
   const { ref, dragging } = useFolderArtworkDrop({
@@ -813,6 +817,7 @@ function ArtworkDropZone({
 
 function AlbumArtwork({
   src,
+  sizeBytes,
   isActive,
   isPending,
   fileName,
@@ -827,6 +832,7 @@ function AlbumArtwork({
   children,
 }: {
   src: string;
+  sizeBytes: number | null;
   isActive: boolean;
   isPending: boolean;
   fileName: string;
@@ -836,37 +842,16 @@ function AlbumArtwork({
   trackPath: string;
   serverUrl: string;
   canEditFolderArtwork: boolean;
-  onFolderArtworkWritten: (folderArtworkPath: string) => void;
+  onFolderArtworkWritten: (folderArtwork: FolderArtworkFile) => void;
   banner?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const [dimensions, setDimensions] = React.useState<string | null>(null);
-  const [sizeBytes, setSizeBytes] = React.useState<number | null>(null);
   const [imgError, setImgError] = React.useState(false);
 
-  // Send a HEAD request for the Content-Length so the meta line can show
-  // "· 240 KB". This is best effort, so the size segment is dropped if the
-  // request fails.
   React.useEffect(() => {
-    let cancelled = false;
-    setSizeBytes(null);
     setDimensions(null);
-    if (!isActive) {
-      return undefined;
-    }
-    fetch(src, { method: 'HEAD' })
-      .then((res) => {
-        const header = res.ok ? res.headers.get('content-length') : null;
-        const parsed = header ? parseInt(header, 10) : NaN;
-        if (!cancelled && Number.isFinite(parsed) && parsed > 0) {
-          setSizeBytes(parsed);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [src, isActive]);
+  }, [src]);
 
   let albumImage: React.ReactNode;
   if (imgError) {
@@ -949,7 +934,7 @@ function EmbeddedArtworkRow({
   trackPath: string;
   serverUrl: string;
   canEditFolderArtwork: boolean;
-  onSetAsAlbumArtwork: (folderArtworkPath: string) => void;
+  onSetAsAlbumArtwork: (folderArtwork: FolderArtworkFile) => void;
   onRemoved: (trackPath: string) => void;
 }) {
   const [expanded, setExpanded] = React.useState(false);
@@ -1020,6 +1005,7 @@ function EmbeddedArtworkRow({
 
 export function ArtworkTab({
   folderArtworkUrl,
+  folderArtworkSize,
   folderArtworkPath,
   emptyMessage,
   hideEmbeddedArtwork = false,
@@ -1044,7 +1030,6 @@ export function ArtworkTab({
   const dispatch = Hooks.useDispatch();
   const { getState } = Hooks.useStore();
   const navigate = Router.useNavigate();
-  const folderArtworkSaveCount = $$.getMusicFolderArtworkSaveCount();
   const activeTab = $$.getMusicEditTab();
   const isActive = activeTab === 'artwork';
   const itunesInitialQuery =
@@ -1216,12 +1201,8 @@ export function ArtworkTab({
           <div className="artworkBlockLabel">Album artwork</div>
           <AlbumArtwork
             isActive={isActive}
-            src={
-              pendingArtwork?.previewUrl ??
-              (folderArtworkSaveCount
-                ? `${folderArtworkUrl}&saveCount=${folderArtworkSaveCount}`
-                : folderArtworkUrl)
-            }
+            src={pendingArtwork?.previewUrl ?? folderArtworkUrl}
+            sizeBytes={pendingArtwork?.data.size ?? folderArtworkSize}
             isPending={pendingArtwork !== null}
             fileName={getPathFileName(folderArtworkPath)}
             dirName={`${getDirName(folderArtworkPath)}/`}

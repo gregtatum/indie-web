@@ -18,11 +18,14 @@ import {
 } from 'frontend/logic/music/metadata';
 import {
   defaultPreferComposerGroupingForGenre,
+  folderArtworkFields,
   getAlbumArtworkKey,
+  getFolderArtworkUrl,
   getTrackCapabilities,
   serializePreferComposerGroupingTag,
 } from 'shared/music';
 import type {
+  FolderArtworkFile,
   TrackTagsResponse,
   WriteFolderArtworkResponse,
 } from 'shared/@types/shared';
@@ -224,7 +227,6 @@ export const TrackEditorPanel = React.forwardRef<
     .join('\u0000');
   const server = $$.getCurrentServer();
   const activeTab = $$.getMusicEditTab();
-  const folderArtworkSaveCount = $$.getMusicFolderArtworkSaveCount();
   const fsSlug = $$.getCurrentFileStoreSlug();
   const navigate = Router.useNavigate();
   const dispatch = Hooks.useDispatch();
@@ -586,9 +588,7 @@ export const TrackEditorPanel = React.forwardRef<
       throw new Error(text || `${res.status}`);
     }
     const written = await (res.json() as Promise<WriteFolderArtworkResponse>);
-    if (written.folderArtworkPath) {
-      handleFolderArtworkWritten(written.folderArtworkPath);
-    }
+    handleFolderArtworkWritten(written.folderArtwork);
     dispatch(A.musicFolderArtworkSaveSuccess());
   }
 
@@ -783,9 +783,14 @@ export const TrackEditorPanel = React.forwardRef<
     !editTracks.every(
       (t) => t.folderArtworkPath === editTracks[0].folderArtworkPath,
     );
-  const folderArtworkUrl = sharedFolderArtworkPath
-    ? `${server.url}/music/artwork?path=${encodeURIComponent(sharedFolderArtworkPath)}`
-    : null;
+  const folderArtworkUrl =
+    sharedFolderArtworkPath && editTracks.length > 0
+      ? getFolderArtworkUrl(server.url, editTracks[0])
+      : null;
+  const folderArtworkSize =
+    sharedFolderArtworkPath && editTracks.length > 0
+      ? editTracks[0].folderArtworkSize
+      : null;
   // Album MP3s that do not yet carry the folder image as embedded art, so the
   // artwork tab can offer to embed it into them.
   const embeddableTrackPaths = React.useMemo(() => {
@@ -813,7 +818,7 @@ export const TrackEditorPanel = React.forwardRef<
     editTracks,
   ]);
   const setStagedAlbumArtwork = React.useCallback(
-    (folderArtworkPath: string | null) => {
+    (folderArtwork: FolderArtworkFile | null) => {
       const [edited] = editTracksRef.current;
       if (!edited) {
         return;
@@ -828,7 +833,7 @@ export const TrackEditorPanel = React.forwardRef<
       updateTracks(
         tracks.map((t) => {
           if (isInEditedAlbum(t)) {
-            return { ...t, folderArtworkPath };
+            return { ...t, ...folderArtworkFields(folderArtwork) };
           }
           return t;
         }),
@@ -836,18 +841,18 @@ export const TrackEditorPanel = React.forwardRef<
     },
     [updateTracks, tracks],
   );
-  // Neither the folder artwork write nor the embed touches the music index, so
-  // patch the store to keep the tab (and library) current until the next scan.
   const handleFolderArtworkWritten = React.useCallback(
-    (folderArtworkPath: string) => {
+    (folderArtwork: FolderArtworkFile) => {
       if (isStagingSource) {
-        setStagedAlbumArtwork(folderArtworkPath);
+        setStagedAlbumArtwork(folderArtwork);
         return;
       }
-      const folderDir = getDirName(folderArtworkPath);
+      const folderDir = getDirName(folderArtwork.path);
       updateTracks(
         tracks.map((t) =>
-          getDirName(t.path) === folderDir ? { ...t, folderArtworkPath } : t,
+          getDirName(t.path) === folderDir
+            ? { ...t, ...folderArtworkFields(folderArtwork) }
+            : t,
         ),
       );
     },
@@ -1149,6 +1154,7 @@ export const TrackEditorPanel = React.forwardRef<
         editTracks.length > 0 ? (
           <ArtworkTab
             folderArtworkUrl={folderArtworkUrl}
+            folderArtworkSize={folderArtworkSize}
             folderArtworkPath={sharedFolderArtworkPath}
             emptyMessage={
               hasMixedFolderArtwork ? 'Mixed folder artwork' : undefined
@@ -1243,11 +1249,7 @@ export const TrackEditorPanel = React.forwardRef<
             >
               {folderArtworkUrl ? (
                 <img
-                  src={
-                    folderArtworkSaveCount
-                      ? `${folderArtworkUrl}&saveCount=${folderArtworkSaveCount}`
-                      : folderArtworkUrl
-                  }
+                  src={folderArtworkUrl}
                   alt={`${sharedAlbumHeader.album} artwork`}
                 />
               ) : null}

@@ -44,6 +44,8 @@ const TRACKS: T.TrackMetadata[] = [
     size: 1024,
     mtime: '2024-01-01T00:00:00Z',
     folderArtworkPath: null,
+    folderArtworkFingerprint: null,
+    folderArtworkSize: null,
     hasEmbeddedArtwork: false,
   },
   {
@@ -62,6 +64,8 @@ const TRACKS: T.TrackMetadata[] = [
     size: 2048,
     mtime: '2024-01-01T00:00:00Z',
     folderArtworkPath: null,
+    folderArtworkFingerprint: null,
+    folderArtworkSize: null,
     hasEmbeddedArtwork: false,
   },
 ];
@@ -690,6 +694,8 @@ describe('edit track modal — loading and error states', () => {
         path: '/music/Guero/01.mp3',
         title: 'Que Onda Guero',
         folderArtworkPath: null,
+        folderArtworkFingerprint: null,
+        folderArtworkSize: null,
         hasEmbeddedArtwork: false,
       },
     ];

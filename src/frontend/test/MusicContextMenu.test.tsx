@@ -33,6 +33,8 @@ const TRACKS: T.TrackMetadata[] = [
     size: 1024,
     mtime: '2024-01-01T00:00:00Z',
     folderArtworkPath: null,
+    folderArtworkFingerprint: null,
+    folderArtworkSize: null,
     hasEmbeddedArtwork: false,
   },
   {
@@ -51,6 +53,8 @@ const TRACKS: T.TrackMetadata[] = [
     size: 2048,
     mtime: '2024-01-01T00:00:00Z',
     folderArtworkPath: null,
+    folderArtworkFingerprint: null,
+    folderArtworkSize: null,
     hasEmbeddedArtwork: false,
   },
   {
@@ -69,6 +73,8 @@ const TRACKS: T.TrackMetadata[] = [
     size: 3072,
     mtime: '2024-01-01T00:00:00Z',
     folderArtworkPath: null,
+    folderArtworkFingerprint: null,
+    folderArtworkSize: null,
     hasEmbeddedArtwork: false,
   },
 ];

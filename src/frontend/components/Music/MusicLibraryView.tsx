@@ -10,6 +10,7 @@ import { Splitter } from 'frontend/components/Splitter';
 import { upgradeMusicIndex } from 'frontend/logic/music/music-index-upgraders';
 import { getTrackFilterArtist } from 'frontend/logic/music/metadata';
 import {
+  getFolderArtworkUrl,
   getTrackCapabilities,
   shouldPreferComposerGrouping,
 } from 'shared/music';
@@ -921,7 +922,6 @@ function AlbumHero() {
   const playingTrackPath = $$.getMusicPlaybackTrackPath();
   const selectedTrackPath = selectedTrackPaths[0] ?? null;
   const panelSelections = $$.getMusicPanelSelections();
-  const folderArtworkSaveCount = $$.getMusicFolderArtworkSaveCount();
 
   // The hero follows the most recent thing you clicked: a track or a filter
   // panel. After a track click it shows that track's album; after a filter
@@ -1020,8 +1020,8 @@ function AlbumHero() {
   const folderArtworkTrack = orderedTracks.find(
     (track) => track.folderArtworkPath,
   );
-  const folderArtworkUrl = folderArtworkTrack?.folderArtworkPath
-    ? `${server.url}/music/artwork?path=${encodeURIComponent(folderArtworkTrack.folderArtworkPath)}`
+  const folderArtworkUrl = folderArtworkTrack
+    ? getFolderArtworkUrl(server.url, folderArtworkTrack)
     : null;
 
   const meta = [
@@ -1051,14 +1051,7 @@ function AlbumHero() {
     <div className="musicAlbumHero">
       <div className="musicAlbumHeroArtwork" ref={artworkDropRef}>
         {folderArtworkUrl ? (
-          <img
-            src={
-              folderArtworkSaveCount
-                ? `${folderArtworkUrl}&saveCount=${folderArtworkSaveCount}`
-                : folderArtworkUrl
-            }
-            alt=""
-          />
+          <img src={folderArtworkUrl} alt="" />
         ) : (
           <span
             className="musicAlbumHeroArtworkPlaceholder"

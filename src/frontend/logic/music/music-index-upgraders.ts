@@ -249,6 +249,23 @@ function upgradeV10ToV11(blob: IndexVersion<10>): T.MusicIndex {
 }
 
 /**
+ * v11 → v12: backfill the folder artwork fingerprint and size as null (v11 only
+ * recorded the artwork's path).
+ */
+function upgradeV11ToV12(blob: IndexVersion<11>): T.MusicIndex {
+  const tracks = (blob.tracks as Record<string, unknown>[]).map((t) => ({
+    ...t,
+    folderArtworkFingerprint: null,
+    folderArtworkSize: null,
+  }));
+  return {
+    version: 12 as const,
+    scannedAt: blob.scannedAt as string,
+    tracks,
+  } as unknown as T.MusicIndex;
+}
+
+/**
  * Upgrades any serialized MusicIndex to the current format.
  * Returns the normalized index and whether an upgrade was applied.
  * Callers should surface a rescan recommendation when `wasUpgraded` is true,
@@ -305,6 +322,10 @@ export function upgradeMusicIndex(blob: unknown): {
   }
   if (raw.version === 10) {
     raw = upgradeV10ToV11(raw as IndexVersion<10>) as unknown as typeof raw;
+    wasUpgraded = true;
+  }
+  if (raw.version === 11) {
+    raw = upgradeV11ToV12(raw as IndexVersion<11>) as unknown as typeof raw;
     wasUpgraded = true;
   }
   return { index: raw as unknown as T.MusicIndex, wasUpgraded, servedVersion };

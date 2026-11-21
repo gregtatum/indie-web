@@ -98,20 +98,6 @@ function folderArtworkRemoveStatus(
   }
 }
 
-/**
- * How many times folder artwork was saved or removed this session. It is added
- * to artwork URLs to invalidate the HTTP cache.
- */
-function folderArtworkSaveCount(state = 0, action: T.Action): number {
-  switch (action.type) {
-    case 'music-folder-artwork-save-success':
-    case 'music-folder-artwork-remove-success':
-      return state + 1;
-    default:
-      return state;
-  }
-}
-
 function playingTrackPath(
   state: string | null = null,
   action: T.Action,
@@ -469,7 +455,6 @@ const combinedMusicReducer = combineReducers({
   folderArtworkEmbedStatus,
   embeddedArtworkRemoveStatus,
   folderArtworkRemoveStatus,
-  folderArtworkSaveCount,
 });
 
 type MusicState = ReturnType<typeof combinedMusicReducer>;

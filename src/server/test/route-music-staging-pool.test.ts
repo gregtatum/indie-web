@@ -375,8 +375,8 @@ describe('drag-and-drop import staging', () => {
         },
       );
       assert.equal(res.status, 200);
-      return ((await res.json()) as T.WriteFolderArtworkResponse)
-        .folderArtworkPath;
+      return ((await res.json()) as T.WriteFolderArtworkResponse).folderArtwork
+        .path;
     }
 
     it('stores a dropped cover content-addressed and shares it across the album', async () => {
@@ -404,6 +404,10 @@ describe('drag-and-drop import staging', () => {
       assert.ok(
         !(await readdir(join(stagingDir(), '.artwork'))).includes('aa-drop'),
       );
+      for (const track of tracks) {
+        assert.equal(track.folderArtworkSize, jpeg(1).length);
+        assert.match(track.folderArtworkFingerprint!, /^\d+-\d+$/);
+      }
     });
 
     it('keeps a cover on the dropped tracks when its folder mixes albums', async () => {

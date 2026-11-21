@@ -15,6 +15,7 @@ import {
   IMPORTABLE_AUDIO_EXTENSIONS,
   buildId3v1TagBuffer,
   compareTracksDefault,
+  folderArtworkFields,
   getAlbumArtworkKey,
   getTrackCapabilities,
   isStagedPath,
@@ -295,7 +296,7 @@ export async function performScan(
   callbacks?.onTotalTracksCounted(audioFiles.length);
 
   // Cache folder artwork lookups per album directory — probed once per unique dir.
-  const folderArtworkDirCache = new Map<string, string | null>();
+  const folderArtworkDirCache = new Map<string, T.FolderArtworkFile | null>();
 
   const tracks: T.TrackMetadata[] = [];
   for (let i = 0; i < audioFiles.length; i++) {
@@ -304,7 +305,7 @@ export async function performScan(
     const mtime = stats.mtime.toISOString();
     const size = stats.size;
 
-    const folderArtworkPath = await probeFolderArtworkForDir(
+    const folderArtwork = await probeFolderArtworkForDir(
       mountPath,
       dirname(clientPath),
       dirname(fullPath),
@@ -319,14 +320,14 @@ export async function performScan(
     ) {
       // Re-apply freshly probed folder artwork so changes to image files are
       // picked up on rescan even when the audio file itself is unchanged.
-      tracks.push({ ...existingTrack, folderArtworkPath });
+      tracks.push({ ...existingTrack, ...folderArtworkFields(folderArtwork) });
     } else {
       const parsedTrack = await scanSingleAudioFile(
         mountPath,
         clientPath,
         fullPath,
         stats,
-        folderArtworkPath,
+        folderArtwork,
         folderArtworkDirCache,
       );
       tracks.push(parsedTrack);
@@ -350,27 +351,61 @@ export async function performScan(
   return index;
 }
 
+/**
+ * The size of a file as it is now, and a fingerprint that changes whenever the
+ * file is modified.
+ */
+export function getFileFingerprint(stats: {
+  size: number;
+  mtimeMs: number;
+}): string {
+  return `${stats.size}-${Math.trunc(stats.mtimeMs)}`;
+}
+
+export async function statFolderArtwork(
+  mountPath: MountPath,
+  clientPath: string,
+): Promise<T.FolderArtworkFile | null> {
+  const fullPath = mountPath.resolve(clientPath);
+  if (!fullPath) {
+    return null;
+  }
+  try {
+    const stats = await fs.stat(fullPath);
+    return {
+      path: clientPath,
+      fingerprint: getFileFingerprint(stats),
+      size: stats.size,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function probeFolderArtworkForDir(
   mountPath: MountPath,
   dirClientPath: string,
   dirFullPath: string,
-  folderArtworkDirCache: Map<string, string | null>,
-): Promise<string | null> {
+  folderArtworkDirCache: Map<string, T.FolderArtworkFile | null>,
+): Promise<T.FolderArtworkFile | null> {
   if (folderArtworkDirCache.has(dirClientPath)) {
     return folderArtworkDirCache.get(dirClientPath)!;
   }
-  let folderArtworkPath: string | null = null;
+  let folderArtwork: T.FolderArtworkFile | null = null;
   try {
     const entries = await fs.readdir(dirFullPath);
     const actual = matchFolderArtworkFilename(entries);
     if (actual) {
-      folderArtworkPath = dirClientPath + '/' + actual;
+      folderArtwork = await statFolderArtwork(
+        mountPath,
+        dirClientPath + '/' + actual,
+      );
     }
   } catch {
     // directory unreadable, no folder artwork
   }
-  folderArtworkDirCache.set(dirClientPath, folderArtworkPath);
-  return folderArtworkPath;
+  folderArtworkDirCache.set(dirClientPath, folderArtwork);
+  return folderArtwork;
 }
 
 async function scanSingleAudioFile(
@@ -378,15 +413,15 @@ async function scanSingleAudioFile(
   clientPath: string,
   fullPath: string,
   stats: { mtime: Date; size: number },
-  folderArtworkPathIn: string | null,
-  folderArtworkDirCache: Map<string, string | null>,
+  folderArtworkIn: T.FolderArtworkFile | null,
+  folderArtworkDirCache: Map<string, T.FolderArtworkFile | null>,
   extractEmbeddedArtwork = true,
 ): Promise<T.TrackMetadata> {
   const mtime = stats.mtime.toISOString();
   const size = stats.size;
   const dirClientPath = dirname(clientPath);
   const dirFullPath = dirname(fullPath);
-  let folderArtworkPath = folderArtworkPathIn;
+  let folderArtwork = folderArtworkIn;
 
   let title: string | null = null;
   let artist: string | null = null;
@@ -420,7 +455,7 @@ async function scanSingleAudioFile(
 
     // If no folder artwork exists but this file has an embedded artwork
     // frame, write it to disk so the /music/artwork endpoint can serve it.
-    if (extractEmbeddedArtwork && !folderArtworkPath && hasEmbeddedArtwork) {
+    if (extractEmbeddedArtwork && !folderArtwork && hasEmbeddedArtwork) {
       const picture = meta.common.picture![0];
       const filename =
         picture.format === 'image/png' ? 'Folder.png' : 'Folder.jpg';
@@ -429,8 +464,11 @@ async function scanSingleAudioFile(
         throw new Error('Unexpected: folder artwork path escaped the mount.');
       }
       await fs.writeFile(artworkFullPath, picture.data);
-      folderArtworkPath = dirClientPath + '/' + filename;
-      folderArtworkDirCache.set(dirClientPath, folderArtworkPath);
+      folderArtwork = await statFolderArtwork(
+        mountPath,
+        dirClientPath + '/' + filename,
+      );
+      folderArtworkDirCache.set(dirClientPath, folderArtwork);
     }
   } catch {
     // If tag reading fails, store what we have.
@@ -450,7 +488,7 @@ async function scanSingleAudioFile(
     duration,
     size,
     mtime,
-    folderArtworkPath,
+    ...folderArtworkFields(folderArtwork),
     hasEmbeddedArtwork,
   };
 }
@@ -462,7 +500,7 @@ export async function scanTrackFiles(
   mountPath: MountPath,
   clientPaths: string[],
 ): Promise<Array<{ clientPath: string; track: T.TrackMetadata | null }>> {
-  const folderArtworkDirCache = new Map<string, string | null>();
+  const folderArtworkDirCache = new Map<string, T.FolderArtworkFile | null>();
   const results: Array<{ clientPath: string; track: T.TrackMetadata | null }> =
     [];
   for (const clientPath of clientPaths) {
@@ -479,7 +517,7 @@ export async function scanTrackFiles(
       continue;
     }
     const isStaged = isStagedPath(clientPath);
-    const folderArtworkPath = isStaged
+    const folderArtwork = isStaged
       ? null
       : await probeFolderArtworkForDir(
           mountPath,
@@ -492,7 +530,7 @@ export async function scanTrackFiles(
       clientPath,
       fullPath,
       stats,
-      folderArtworkPath,
+      folderArtwork,
       folderArtworkDirCache,
       !isStaged,
     );
@@ -812,12 +850,28 @@ function resolveStagedArtwork(
   return index.entries[track.path]?.folderArtworkPath ?? null;
 }
 
-function withStagedArtwork(
+async function withStagedArtwork(
+  mountPath: MountPath,
   index: StagingIndex,
-  track: T.TrackMetadata,
-): T.TrackMetadata {
-  const folderArtworkPath = resolveStagedArtwork(index, track);
-  return { ...track, folderArtworkPath };
+  tracks: T.TrackMetadata[],
+): Promise<T.TrackMetadata[]> {
+  const artworkByPath = new Map<string, Promise<T.FolderArtworkFile | null>>();
+  return Promise.all(
+    tracks.map(async (track) => {
+      const artworkPath = resolveStagedArtwork(index, track);
+      if (artworkPath === null) {
+        return { ...track, ...folderArtworkFields(null) };
+      }
+      if (!artworkByPath.has(artworkPath)) {
+        artworkByPath.set(
+          artworkPath,
+          statFolderArtwork(mountPath, artworkPath),
+        );
+      }
+      const artwork = await artworkByPath.get(artworkPath)!;
+      return { ...track, ...folderArtworkFields(artwork) };
+    }),
+  );
 }
 
 export async function listStagingPoolTracks(
@@ -860,7 +914,7 @@ export async function listStagingPoolTracks(
 
   await writeStagingIndex(mountPath, index);
   await collectStagingArtwork(mountPath, index);
-  return tracks.map((track) => withStagedArtwork(index, track));
+  return withStagedArtwork(mountPath, index, tracks);
 }
 
 export async function addStagedTracks(
@@ -906,7 +960,7 @@ export async function addStagedTracks(
   }
 
   await writeStagingIndex(mountPath, index);
-  return tracks.map((track) => withStagedArtwork(index, track));
+  return withStagedArtwork(mountPath, index, tracks);
 }
 
 /**
@@ -1391,6 +1445,13 @@ export async function updateIndexAfterFolderArtworkWrite(
   folderArtworkClientPath: string,
   embeddedTrackClientPaths: string[] = [],
 ): Promise<IndexUpdateResult> {
+  const folderArtwork = await statFolderArtwork(
+    mountPath,
+    folderArtworkClientPath,
+  );
+  if (!folderArtwork) {
+    return { status: 'skipped', message: 'Folder artwork file is missing.' };
+  }
   return updateMusicIndex(mountPath, 'writing folder artwork', (index) => {
     const folderDir = dirname(folderArtworkClientPath);
     const embedded = new Set(embeddedTrackClientPaths);
@@ -1399,9 +1460,9 @@ export async function updateIndexAfterFolderArtworkWrite(
       let next = track;
       if (
         dirname(track.path) === folderDir &&
-        track.folderArtworkPath !== folderArtworkClientPath
+        track.folderArtworkFingerprint !== folderArtwork.fingerprint
       ) {
-        next = { ...next, folderArtworkPath: folderArtworkClientPath };
+        next = { ...next, ...folderArtworkFields(folderArtwork) };
         changed = true;
       }
       if (embedded.has(track.path) && !next.hasEmbeddedArtwork) {
@@ -1431,7 +1492,7 @@ export async function updateIndexAfterFolderArtworkRemoval(
         track.folderArtworkPath !== null
       ) {
         changed = true;
-        return { ...track, folderArtworkPath: null };
+        return { ...track, ...folderArtworkFields(null) };
       }
       return track;
     });
@@ -1620,7 +1681,7 @@ async function reprobeFolderArtwork(
   tracks: T.TrackMetadata[],
   dirs: Set<string>,
 ): Promise<{ tracks: T.TrackMetadata[]; changed: boolean }> {
-  const cache = new Map<string, string | null>();
+  const cache = new Map<string, T.FolderArtworkFile | null>();
   let changed = false;
   const next: T.TrackMetadata[] = [];
   for (const track of tracks) {
@@ -1630,17 +1691,22 @@ async function reprobeFolderArtwork(
       next.push(track);
       continue;
     }
-    const folderArtworkPath = await probeFolderArtworkForDir(
+    const folderArtwork = await probeFolderArtworkForDir(
       mountPath,
       dir,
       dirFullPath,
       cache,
     );
-    if (folderArtworkPath === track.folderArtworkPath) {
+    const { folderArtworkPath, folderArtworkFingerprint } =
+      folderArtworkFields(folderArtwork);
+    if (
+      folderArtworkPath === track.folderArtworkPath &&
+      folderArtworkFingerprint === track.folderArtworkFingerprint
+    ) {
       next.push(track);
     } else {
       changed = true;
-      next.push({ ...track, folderArtworkPath });
+      next.push({ ...track, ...folderArtworkFields(folderArtwork) });
     }
   }
   return { tracks: next, changed };
@@ -1669,7 +1735,7 @@ export async function updateIndexAfterPathDeleted(
         isUnderClientPath(track.folderArtworkPath, target)
       ) {
         changed = true;
-        tracks.push({ ...track, folderArtworkPath: null });
+        tracks.push({ ...track, ...folderArtworkFields(null) });
       } else {
         tracks.push(track);
       }

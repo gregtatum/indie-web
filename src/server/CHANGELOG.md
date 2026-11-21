@@ -15,6 +15,15 @@ and this project uses [Semantic Versioning](https://semver.org/).
 - Embedded cover art is no longer sent inside the `/music/track-tags` JSON. It
   is served as a cacheable image from `/music/embedded-artwork`, which makes
   switching tracks in the editor much lighter on slow connections.
+- Album artwork images are cached by the browser until the artwork file
+  changes. The music index now records each artwork file's fingerprint and
+  size, so the first scan after upgrading rebuilds the index.
+- `POST /music/artwork` responds with `folderArtwork: { path, fingerprint, size }`
+  in place of `folderArtworkPath`.
+
+### Removed
+
+- `HEAD /music/artwork`. The artwork's size is part of the music index instead.
 
 ## [3.10.1] - 2026-11-15
 

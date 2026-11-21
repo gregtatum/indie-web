@@ -1,14 +1,18 @@
 /**
  * Shared utils and constants for the music component.
  */
-import type { TrackMetadata, TrackTagsResponse } from './@types/shared.ts';
+import type {
+  FolderArtworkFile,
+  TrackMetadata,
+  TrackTagsResponse,
+} from './@types/shared.ts';
 
 /**
  * The serialized music index is read by the server and frontend. Keeping the
  * current version here avoids the two environments drifting when a new indexed
  * field is added.
  */
-export const MUSIC_INDEX_VERSION = 11 as const;
+export const MUSIC_INDEX_VERSION = 12 as const;
 export const MUSIC_INDEX_FILENAME = '.music-index.json';
 
 /**
@@ -106,6 +110,40 @@ export const FOLDER_ARTWORK_FILENAMES = [
 const FOLDER_ARTWORK_BASENAMES_LOWER = new Set(
   FOLDER_ARTWORK_FILENAMES.map((name) => name.toLowerCase()),
 );
+
+/**
+ * The TrackMetadata fields that describe the track's folder artwork. They are
+ * set together so the path, fingerprint and size always agree.
+ */
+export function folderArtworkFields(
+  artwork: FolderArtworkFile | null,
+): Pick<
+  TrackMetadata,
+  'folderArtworkPath' | 'folderArtworkFingerprint' | 'folderArtworkSize'
+> {
+  return {
+    folderArtworkPath: artwork?.path ?? null,
+    folderArtworkFingerprint: artwork?.fingerprint ?? null,
+    folderArtworkSize: artwork?.size ?? null,
+  };
+}
+
+/**
+ * The URL to load a track's album artwork from, or null if it has none. The
+ * browser can reuse the image until the artwork file changes.
+ */
+export function getFolderArtworkUrl(
+  serverUrl: string,
+  track: Pick<TrackMetadata, 'folderArtworkPath' | 'folderArtworkFingerprint'>,
+): string | null {
+  if (!track.folderArtworkPath) {
+    return null;
+  }
+  const url = `${serverUrl}/music/artwork?path=${encodeURIComponent(track.folderArtworkPath)}`;
+  return track.folderArtworkFingerprint
+    ? `${url}&fingerprint=${encodeURIComponent(track.folderArtworkFingerprint)}`
+    : url;
+}
 
 export function isFolderArtworkFilename(name: string): boolean {
   return FOLDER_ARTWORK_BASENAMES_LOWER.has(name.toLowerCase());

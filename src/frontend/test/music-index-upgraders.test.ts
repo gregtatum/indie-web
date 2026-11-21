@@ -492,3 +492,29 @@ describe('upgradeMusicIndex v10 → current', () => {
     expect(index.tracks[0].year).toBe('1999');
   });
 });
+
+// v11 → current: backfill the folder artwork fingerprint and size as null
+// (v11 only recorded the artwork's path).
+describe('upgradeMusicIndex v11 → current', () => {
+  const v11Fixture = JSON.parse(
+    readFileSync(join(__dirname, 'fixtures/music-index-v11.json'), 'utf-8'),
+  );
+
+  it('upgrades a v11 index to current', () => {
+    const { index, wasUpgraded } = upgradeMusicIndex(v11Fixture);
+    expect(wasUpgraded).toBe(true);
+    expect(index.version).toBe(CURRENT_MUSIC_INDEX_VERSION);
+    expect(index).toMatchSnapshot();
+  });
+
+  it('backfills the artwork fingerprint and size as null and keeps the path', () => {
+    const { index } = upgradeMusicIndex(v11Fixture);
+    expect(index.tracks.map((t) => t.folderArtworkFingerprint)).toEqual([
+      null,
+      null,
+    ]);
+    expect(index.tracks.map((t) => t.folderArtworkSize)).toEqual([null, null]);
+    expect(index.tracks[0].folderArtworkPath).toBe('/Artist/Album/Folder.jpg');
+    expect(index.tracks[0].disc).toBe(1);
+  });
+});

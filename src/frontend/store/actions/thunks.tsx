@@ -25,6 +25,7 @@ import { FileStoreError } from 'frontend/logic/file-store';
 import { IDBError } from 'frontend/logic/file-store/indexeddb-fs';
 import {
   compareTracksDefault,
+  folderArtworkFields,
   IMPORTABLE_AUDIO_EXTENSIONS,
   matchFolderArtworkFilename,
   type ImportQualitySettings,
@@ -32,6 +33,7 @@ import {
 } from 'shared/music';
 import type {
   AddTracksResponse,
+  FolderArtworkFile,
   WriteFolderArtworkResponse,
 } from 'shared/@types/shared';
 
@@ -2442,7 +2444,7 @@ async function writeStagedFolderArtwork(
   trackPath: string,
   artwork: Blob,
   contentType: 'image/jpeg' | 'image/png',
-): Promise<string | null> {
+): Promise<FolderArtworkFile> {
   const res = await fetch(
     `${server.url}/music/artwork?path=${encodeURIComponent(trackPath)}`,
     {
@@ -2455,7 +2457,7 @@ async function writeStagedFolderArtwork(
     throw new Error(await res.text());
   }
   const data = (await res.json()) as WriteFolderArtworkResponse;
-  return data.folderArtworkPath ?? null;
+  return data.folderArtwork;
 }
 
 export interface MusicImportCommitResult {
@@ -2561,7 +2563,7 @@ export function commitStagingPoolTracks(
       (track) => !movedSourcePaths.has(track.path),
     );
 
-    const folderArtworkPathByDestFolder = new Map<string, string>();
+    const folderArtworkByDestFolder = new Map<string, FolderArtworkFile>();
     for (const [
       stagingArtworkPath,
       destFolders,
@@ -2586,15 +2588,15 @@ export function commitStagingPoolTracks(
           if (!artworkBlob) {
             artworkBlob = (await fileStore.loadBlob(stagingArtworkPath)).blob;
           }
-          const folderArtworkPath = await writeStagedFolderArtwork(
-            server,
-            trackInFolder.path,
-            artworkBlob,
-            contentType,
+          folderArtworkByDestFolder.set(
+            destFolder,
+            await writeStagedFolderArtwork(
+              server,
+              trackInFolder.path,
+              artworkBlob,
+              contentType,
+            ),
           );
-          if (folderArtworkPath) {
-            folderArtworkPathByDestFolder.set(destFolder, folderArtworkPath);
-          }
         } catch (error) {
           console.error(error);
         }
@@ -2602,8 +2604,9 @@ export function commitStagingPoolTracks(
     }
     const movedTracksWithArtwork = movedTracks.map((track) => ({
       ...track,
-      folderArtworkPath:
-        folderArtworkPathByDestFolder.get(getDirName(track.path)) ?? null,
+      ...folderArtworkFields(
+        folderArtworkByDestFolder.get(getDirName(track.path)) ?? null,
+      ),
     }));
 
     if (movedTracksWithArtwork.length > 0) {

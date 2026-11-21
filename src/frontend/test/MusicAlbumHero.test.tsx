@@ -35,6 +35,8 @@ function makeTrack(overrides: Partial<T.TrackMetadata>): T.TrackMetadata {
     size: 1000,
     mtime: '2024-01-01T00:00:00Z',
     folderArtworkPath: null,
+    folderArtworkFingerprint: null,
+    folderArtworkSize: null,
     hasEmbeddedArtwork: false,
     ...overrides,
   };

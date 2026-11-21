@@ -733,9 +733,11 @@ describe('<EditTrackModal> with real server', () => {
     const headerArtwork = within(getDialog('Album A')).getByRole('img', {
       name: 'Album A artwork',
     });
-    expect(headerArtwork.getAttribute('src')).toBe(
-      `${getServer().baseUrl}/music/artwork?path=%2FAlbum%20A%2FFolder.jpg`,
+    const headerSrc = headerArtwork.getAttribute('src');
+    expect(headerSrc).toContain(
+      `${getServer().baseUrl}/music/artwork?path=%2FAlbum%20A%2FFolder.jpg&fingerprint=`,
     );
+    expect(headerSrc).toMatch(/&fingerprint=\d+-\d+$/);
 
     await act(async () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Artwork' }));

@@ -114,6 +114,10 @@ export interface TrackMetadata {
   mtime: string;
   /** Client path to an artwork image file in the album directory, or null if none found. */
   folderArtworkPath: string | null;
+  /** The fingerprint of the folder artwork file. Null when there is no artwork, or the index predates this field. */
+  folderArtworkFingerprint: string | null;
+  /** The size in bytes of the folder artwork file. Null when there is no artwork, or the index predates this field. */
+  folderArtworkSize: number | null;
   /** True if the audio file contains at least one embedded APIC artwork frame. */
   hasEmbeddedArtwork: boolean;
 }
@@ -159,9 +163,24 @@ export interface RawTagEntry {
   picture?: { index: number; size: number; fingerprint: string };
 }
 
+/**
+ * An image file serving as an album's artwork, as it currently is on disk.
+ */
+export interface FolderArtworkFile {
+  /** Client path of the image file (e.g. /Artist/Album/Folder.jpg). */
+  path: string;
+  /**
+   * Identifies the file's current state, and changes whenever the file is
+   * modified. Requests for the image pass it so the response can be cached
+   * until the file changes.
+   */
+  fingerprint: string;
+  /** Size of the image file in bytes. */
+  size: number;
+}
+
 export interface WriteFolderArtworkResponse {
-  /** Client path of the written folder artwork file (e.g. /Artist/Album/Folder.jpg). */
-  folderArtworkPath: string;
+  folderArtwork: FolderArtworkFile;
   /**
    * Result of embedding the same image into individual track files. Present
    * only when the request supplied an image body and an `embedInTracks` list.

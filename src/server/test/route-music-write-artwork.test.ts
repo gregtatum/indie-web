@@ -10,7 +10,7 @@ import {
   stat,
   utimes,
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseFile } from 'music-metadata';
 import { runFfmpeg } from '../music/ffmpeg.ts';
 import { musicRoute } from '../music/route.ts';
@@ -110,7 +110,15 @@ async function scan(server: TestServer) {
     method: 'POST',
   });
   return (await res.json()) as {
-    tracks: Array<{ path: string; folderArtworkPath: string | null }>;
+    tracks: Array<
+      Pick<
+        T.TrackMetadata,
+        | 'path'
+        | 'folderArtworkPath'
+        | 'folderArtworkFingerprint'
+        | 'folderArtworkSize'
+      >
+    >;
   };
 }
 
@@ -137,7 +145,9 @@ describe('POST /music/artwork — extract from embedded APIC (no body)', () => {
       });
       assert.equal(res.status, 200);
       const json = (await res.json()) as T.WriteFolderArtworkResponse;
-      assert.equal(json.folderArtworkPath, '/A/JpgAlbum/Folder.jpg');
+      assert.equal(json.folderArtwork.path, '/A/JpgAlbum/Folder.jpg');
+      assert.equal(json.folderArtwork.size, MINIMAL_JPEG.length);
+      assert.match(json.folderArtwork.fingerprint, /^\d+-\d+$/);
       assert.equal(json.tracksEmbedded, undefined);
 
       const written = await readFile(
@@ -202,7 +212,8 @@ describe('POST /music/artwork — upload an image body', () => {
       });
       assert.equal(res.status, 200);
       const json = (await res.json()) as T.WriteFolderArtworkResponse;
-      assert.equal(json.folderArtworkPath, '/Up/Jpg/Folder.jpg');
+      assert.equal(json.folderArtwork.path, '/Up/Jpg/Folder.jpg');
+      assert.equal(json.folderArtwork.size, LARGE_JPEG.length);
       assert.equal(json.tracksEmbedded, undefined);
 
       const written = await readFile(
@@ -232,7 +243,7 @@ describe('POST /music/artwork — upload an image body', () => {
       });
       assert.equal(res.status, 200);
       const json = (await res.json()) as T.WriteFolderArtworkResponse;
-      assert.equal(json.folderArtworkPath, '/Up/Png/Folder.png');
+      assert.equal(json.folderArtwork.path, '/Up/Png/Folder.png');
 
       const written = await readFile(
         join(server.mountDir, 'Up', 'Png', 'Folder.png'),
@@ -292,7 +303,7 @@ describe('POST /music/artwork — upload an image body', () => {
   );
 });
 
-describe('HEAD /music/artwork — report size without a body', () => {
+describe('GET /music/artwork — cache the image by its fingerprint', () => {
   let server: TestServer;
   before(async () => {
     server = await createTestServer((app, mountPath) => {
@@ -301,38 +312,81 @@ describe('HEAD /music/artwork — report size without a body', () => {
   });
   after(() => server.close());
 
-  it(
-    'returns Content-Length and Content-Type with an empty body',
-    withLogs([], async () => {
-      const dir = join(server.mountDir, 'Head', 'Album');
-      await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, 'Folder.jpg'), LARGE_JPEG);
+  const url = (path: string, fingerprint?: string) =>
+    `${server.baseUrl}/music/artwork?path=${encodeURIComponent(path)}${
+      fingerprint ? `&fingerprint=${fingerprint}` : ''
+    }`;
 
-      const res = await fetch(
-        `${server.baseUrl}/music/artwork?path=${encodeURIComponent(
-          '/Head/Album/Folder.jpg',
-        )}`,
-        { method: 'HEAD' },
+  async function uploadArtwork(path: string, body: Buffer) {
+    await mkdir(join(server.mountDir, dirname(path)), { recursive: true });
+    const res = await fetch(url(path), {
+      method: 'POST',
+      headers: { 'Content-Type': 'image/jpeg' },
+      body: new Uint8Array(body),
+    });
+    assert.equal(res.status, 200);
+    return ((await res.json()) as T.WriteFolderArtworkResponse).folderArtwork;
+  }
+
+  it(
+    'caches the image forever when the request carries the current fingerprint',
+    withLogs([], async () => {
+      const { path, fingerprint } = await uploadArtwork(
+        '/Cached/Album/01.mp3',
+        LARGE_JPEG,
       );
+
+      const plain = await fetch(url(path));
+      assert.equal(plain.status, 200);
+      assert.equal(plain.headers.get('content-type'), 'image/jpeg');
+      assert.equal(plain.headers.get('cache-control'), 'no-cache');
+      await plain.arrayBuffer();
+
+      const res = await fetch(url(path, fingerprint));
       assert.equal(res.status, 200);
-      assert.equal(res.headers.get('content-type'), 'image/jpeg');
       assert.equal(
-        res.headers.get('content-length'),
-        String(LARGE_JPEG.length),
+        res.headers.get('cache-control'),
+        'private, max-age=31536000, immutable',
       );
-      assert.equal(await res.text(), '');
+      assert.equal(
+        Buffer.compare(Buffer.from(await res.arrayBuffer()), LARGE_JPEG),
+        0,
+      );
+
+      const revalidated = await fetch(url(path, fingerprint), {
+        headers: { 'If-None-Match': res.headers.get('etag')! },
+      });
+      assert.equal(revalidated.status, 304);
+      assert.equal(
+        revalidated.headers.get('cache-control'),
+        'private, max-age=31536000, immutable',
+      );
+    }),
+  );
+
+  it(
+    'serves the new image without long-term caching to a stale fingerprint',
+    withLogs([], async () => {
+      const before = await uploadArtwork('/Stale/Album/01.mp3', LARGE_JPEG);
+      const after = await uploadArtwork('/Stale/Album/01.mp3', MINIMAL_JPEG);
+      assert.equal(after.path, before.path);
+      assert.notEqual(after.fingerprint, before.fingerprint);
+      assert.equal(after.size, MINIMAL_JPEG.length);
+
+      const res = await fetch(url(before.path, before.fingerprint));
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-cache');
+      assert.equal(
+        Buffer.compare(Buffer.from(await res.arrayBuffer()), MINIMAL_JPEG),
+        0,
+      );
     }),
   );
 
   it(
     'returns 404 when the artwork file does not exist',
     withLogs([], async () => {
-      const res = await fetch(
-        `${server.baseUrl}/music/artwork?path=${encodeURIComponent(
-          '/Head/Missing/Folder.jpg',
-        )}`,
-        { method: 'HEAD' },
-      );
+      const res = await fetch(url('/Missing/Album/Folder.jpg'));
       assert.equal(res.status, 404);
     }),
   );
@@ -627,7 +681,7 @@ describe('POST /music/artwork — embed into tracks', () => {
       });
       assert.equal(res.status, 200);
       const json = (await res.json()) as T.WriteFolderArtworkResponse;
-      assert.equal(json.folderArtworkPath, '/Embed/NoBody/Folder.jpg');
+      assert.equal(json.folderArtwork.path, '/Embed/NoBody/Folder.jpg');
       assert.equal(json.tracksEmbedded, undefined);
     }),
   );
@@ -1109,10 +1163,20 @@ describe('POST /music/artwork/remove — delete the folder image', () => {
       const index = JSON.parse(
         await readFile(join(server.mountDir, '.music-index.json'), 'utf-8'),
       ) as {
-        tracks: Array<{ path: string; folderArtworkPath: string | null }>;
+        tracks: Array<
+          Pick<
+            T.TrackMetadata,
+            | 'path'
+            | 'folderArtworkPath'
+            | 'folderArtworkFingerprint'
+            | 'folderArtworkSize'
+          >
+        >;
       };
       const track = index.tracks.find((t) => t.path === '/Del/Album/01.mp3');
       assert.equal(track?.folderArtworkPath, null);
+      assert.equal(track?.folderArtworkFingerprint, null);
+      assert.equal(track?.folderArtworkSize, null);
     }),
   );
 
@@ -1165,6 +1229,8 @@ describe('POST /music/artwork — end to end with a library scan', () => {
         body: LARGE_JPEG,
       });
       assert.equal(post.status, 200);
+      const { folderArtwork } =
+        (await post.json()) as T.WriteFolderArtworkResponse;
 
       const index = await scan(server);
       const albumTracks = index.tracks.filter((t) =>
@@ -1173,6 +1239,8 @@ describe('POST /music/artwork — end to end with a library scan', () => {
       assert.equal(albumTracks.length, 2);
       for (const track of albumTracks) {
         assert.equal(track.folderArtworkPath, '/Scan/Album/Folder.jpg');
+        assert.equal(track.folderArtworkFingerprint, folderArtwork.fingerprint);
+        assert.equal(track.folderArtworkSize, LARGE_JPEG.length);
       }
 
       const artRes = await fetch(
@@ -1202,6 +1270,8 @@ describe('POST /music/artwork — end to end with a library scan', () => {
         body: LARGE_JPEG,
       });
       assert.equal(post.status, 200);
+      const { folderArtwork } =
+        (await post.json()) as T.WriteFolderArtworkResponse;
 
       // Read the on-disk index directly — no rescan.
       const index = JSON.parse(
@@ -1213,12 +1283,48 @@ describe('POST /music/artwork — end to end with a library scan', () => {
       assert.equal(persisted.length, 2);
       for (const track of persisted) {
         assert.equal(track.folderArtworkPath, '/Persist/Album/Folder.jpg');
+        assert.equal(track.folderArtworkFingerprint, folderArtwork.fingerprint);
+        assert.equal(track.folderArtworkSize, LARGE_JPEG.length);
       }
       assert.equal(
         persisted.find((t) => t.path === '/Persist/Album/01.mp3')
           ?.hasEmbeddedArtwork,
         true,
       );
+    }),
+  );
+
+  it(
+    'restamps the durable index when the artwork is replaced at the same path',
+    withLogs([], async () => {
+      const dir = join(server.mountDir, 'Replace', 'Album');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, '01.mp3'), buildMp3WithTags({ title: 'One' }));
+      await scan(server);
+
+      const first = await postFolderArtwork(server, {
+        path: '/Replace/Album/01.mp3',
+        body: LARGE_JPEG,
+      });
+      const second = await postFolderArtwork(server, {
+        path: '/Replace/Album/01.mp3',
+        body: MINIMAL_JPEG,
+      });
+      const before = ((await first.json()) as T.WriteFolderArtworkResponse)
+        .folderArtwork;
+      const after = ((await second.json()) as T.WriteFolderArtworkResponse)
+        .folderArtwork;
+      assert.equal(after.path, before.path);
+      assert.notEqual(after.fingerprint, before.fingerprint);
+
+      const index = JSON.parse(
+        await readFile(join(server.mountDir, '.music-index.json'), 'utf-8'),
+      ) as { tracks: T.TrackMetadata[] };
+      const track = index.tracks.find(
+        (t) => t.path === '/Replace/Album/01.mp3',
+      );
+      assert.equal(track?.folderArtworkFingerprint, after.fingerprint);
+      assert.equal(track?.folderArtworkSize, MINIMAL_JPEG.length);
     }),
   );
 });

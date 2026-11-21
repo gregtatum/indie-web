@@ -3,6 +3,7 @@ import { A, $$, Hooks } from 'frontend';
 import { useAudioPlayer } from 'frontend/hooks/useAudioPlayer';
 import { useMediaSession } from 'frontend/hooks/useMediaSession';
 import { getTrackFilterArtist } from 'frontend/logic/music/metadata';
+import { getFolderArtworkUrl } from 'shared/music';
 
 function formatTime(secs: number): string {
   const m = Math.floor(secs / 60);
@@ -32,8 +33,8 @@ export function PlaybackBar() {
     : null;
 
   const folderArtworkUrl =
-    server && trackMetadata?.folderArtworkPath
-      ? `${server.url}/music/artwork?path=${encodeURIComponent(trackMetadata.folderArtworkPath)}`
+    server && trackMetadata
+      ? getFolderArtworkUrl(server.url, trackMetadata)
       : null;
   const isPlaying = musicPlaybackStatus === 'playing';
 

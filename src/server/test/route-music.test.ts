@@ -707,6 +707,8 @@ describe('POST /music/music-index/scan APIC backfill', () => {
       );
       assert.ok(track, 'track should appear in the index');
       assert.equal(track.folderArtworkPath, '/ApicArtist/ApicAlbum/Folder.jpg');
+      assert.equal(track.folderArtworkSize, MINIMAL_JPEG.length);
+      assert.match(track.folderArtworkFingerprint, /^\d+-\d+$/);
 
       // Verify the file was actually written with the correct bytes
       const { readFile } = await import('node:fs/promises');

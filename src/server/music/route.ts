@@ -27,6 +27,7 @@ import {
   deleteTrackFile,
   embedArtworkIntoTrack,
   findEmbeddedPicture,
+  getFileFingerprint,
   installScanCrashGuard,
   listStagingPoolTracks,
   performScan,
@@ -35,6 +36,7 @@ import {
   scanTrackFiles,
   serializeTagBlocks,
   setStagedTrackArtwork,
+  statFolderArtwork,
   sniffImageMimeType,
   updateMusicIndexAfterEmbeddedArtworkRemoval,
   updateIndexAfterFolderArtworkRemoval,
@@ -49,6 +51,20 @@ import type {
   EmbedArtworkFailure,
   WriteTrackTagsForPathResult,
 } from './logic.ts';
+
+/**
+ * A URL that carries the file's current fingerprint refers to exactly this
+ * state of the file, so its image never needs revalidating. Any other request
+ * is answered with the current file, revalidated each time.
+ */
+function getImageCacheControl(
+  requestedFingerprint: unknown,
+  fileFingerprint: string,
+): string {
+  return requestedFingerprint === fileFingerprint
+    ? 'private, max-age=31536000, immutable'
+    : 'no-cache';
+}
 
 export function musicRoute(mountPath: MountPath) {
   const route = new ApiRoute();
@@ -377,13 +393,6 @@ export function musicRoute(mountPath: MountPath) {
     return { blocks, resolved, audio };
   }
 
-  function getFileFingerprint(stats: {
-    size: number;
-    mtimeMs: number;
-  }): string {
-    return `${stats.size}-${Math.trunc(stats.mtimeMs)}`;
-  }
-
   /**
    * Serves one embedded picture of an audio file as an image. The `index`
    * matches `picture.index` in the /track-tags response. The ETag comes from
@@ -416,10 +425,10 @@ export function musicRoute(mountPath: MountPath) {
 
     const fingerprint = getFileFingerprint(stats);
     const etag = `"${fingerprint}-${index}"`;
-    const cacheControl =
-      req.query.fingerprint === fingerprint
-        ? 'private, max-age=31536000, immutable'
-        : 'no-cache';
+    const cacheControl = getImageCacheControl(
+      req.query.fingerprint,
+      fingerprint,
+    );
     if (req.headers['if-none-match'] === etag) {
       res.setHeader('Cache-Control', cacheControl);
       res.status(304).end();
@@ -543,8 +552,14 @@ export function musicRoute(mountPath: MountPath) {
       return;
     }
 
-    const etag = `"${stats.size}-${stats.mtimeMs}"`;
+    const fingerprint = getFileFingerprint(stats);
+    const etag = `"${fingerprint}"`;
+    const cacheControl = getImageCacheControl(
+      req.query.fingerprint,
+      fingerprint,
+    );
     if (req.headers['if-none-match'] === etag) {
+      res.setHeader('Cache-Control', cacheControl);
       res.status(304).end();
       return;
     }
@@ -553,42 +568,11 @@ export function musicRoute(mountPath: MountPath) {
     const contentType = ext === '.png' ? 'image/png' : 'image/jpeg';
     res.setHeader('Content-Type', contentType);
     res.setHeader('ETag', etag);
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', cacheControl);
     const stream = createReadStream(resolvedPath);
     res.on('close', () => stream.destroy());
     stream.pipe(res);
     await finished(stream).catch(() => {});
-  });
-
-  /**
-   * Reports the folder artwork size and type with no body, so the client can
-   * show "· 240 KB" without downloading the image. Content-Length is
-   * CORS-safelisted.
-   */
-  route.addBlobRoute('HEAD', '/artwork', async (req, res) => {
-    const clientPath = req.query.path;
-    if (typeof clientPath !== 'string' || !clientPath) {
-      throw new ClientError('Missing path query parameter.');
-    }
-
-    const resolvedPath = mountPath.resolve(clientPath);
-    if (!resolvedPath) {
-      throw new ClientError('Invalid path.');
-    }
-
-    let stats: Awaited<ReturnType<typeof fs.stat>>;
-    try {
-      stats = await fs.stat(resolvedPath);
-    } catch {
-      res.status(404).end();
-      return;
-    }
-
-    const ext = extname(resolvedPath).toLowerCase();
-    res.setHeader('Content-Type', ext === '.png' ? 'image/png' : 'image/jpeg');
-    res.setHeader('Content-Length', stats.size);
-    res.setHeader('Cache-Control', 'no-cache');
-    res.status(200).end();
   });
 
   /**
@@ -639,10 +623,13 @@ export function musicRoute(mountPath: MountPath) {
         clientPath,
         { data: imageData, mimeType },
       );
-      if (!stagedArtworkPath) {
+      const stagedArtwork = stagedArtworkPath
+        ? await statFolderArtwork(mountPath, stagedArtworkPath)
+        : null;
+      if (!stagedArtwork) {
         throw new Error('Unexpected: staged artwork was not stored.');
       }
-      return { folderArtworkPath: stagedArtworkPath };
+      return { folderArtwork: stagedArtwork };
     }
 
     const filename = mimeType === 'image/png' ? 'Folder.png' : 'Folder.jpg';
@@ -652,9 +639,14 @@ export function musicRoute(mountPath: MountPath) {
     }
     await fs.writeFile(artworkFullPath, imageData);
 
-    const response: T.WriteFolderArtworkResponse = {
-      folderArtworkPath: dirClientPath + '/' + filename,
-    };
+    const folderArtwork = await statFolderArtwork(
+      mountPath,
+      dirClientPath + '/' + filename,
+    );
+    if (!folderArtwork) {
+      throw new Error('Unexpected: written folder artwork is missing.');
+    }
+    const response: T.WriteFolderArtworkResponse = { folderArtwork };
 
     // An uploaded image is authoritative: clear the other recognized folder
     // artwork files so a higher-priority leftover (e.g. cover.jpg) can't
@@ -693,7 +685,7 @@ export function musicRoute(mountPath: MountPath) {
 
     await updateIndexAfterFolderArtworkWrite(
       mountPath,
-      response.folderArtworkPath,
+      folderArtwork.path,
       response.tracksEmbedded?.updatedTracks ?? [],
     );
 

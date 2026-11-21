@@ -7,10 +7,11 @@ import {
   getZipJs,
 } from 'frontend/utils';
 import type {
+  FolderArtworkFile,
   WriteFolderArtworkResponse,
   WriteTrackTagsResponse,
 } from 'shared/@types/shared';
-import { compareTracksDefault } from 'shared/music';
+import { compareTracksDefault, folderArtworkFields } from 'shared/music';
 import {
   applyIndexedTrackChanges,
   writeTrackTagsInChunks,
@@ -183,11 +184,11 @@ export async function artworkBlobFromClipboard(): Promise<Blob | null> {
 /**
  * POST an image to `/music/artwork` (or, with no body, promote a track's
  * embedded picture) and track the shared save status. `onSaved` is called with
- * the written folder-artwork path once the write succeeds.
+ * the written folder artwork once the write succeeds.
  */
 export function useFolderArtworkSave(
   serverUrl: string,
-  onSaved: (folderArtworkPath: string) => void,
+  onSaved: (folderArtwork: FolderArtworkFile) => void,
 ) {
   const dispatch = Hooks.useDispatch();
   const saveStatus = $$.getMusicFolderArtworkSaveStatus();
@@ -222,9 +223,7 @@ export function useFolderArtworkSave(
           return res.json() as Promise<WriteFolderArtworkResponse>;
         })
         .then((data) => {
-          if (data.folderArtworkPath) {
-            onSaved(data.folderArtworkPath);
-          }
+          onSaved(data.folderArtwork);
           dispatch(A.musicFolderArtworkSaveSuccess());
         })
         .catch(() => dispatch(A.musicFolderArtworkSaveError()));
@@ -237,9 +236,8 @@ export function useFolderArtworkSave(
 
 /**
  * Returns a callback that patches the in-memory music index so every track in
- * the written folder carries `folderArtworkPath`. The folder-artwork write does
- * not touch the server's index, so this keeps the library and edit views
- * current until the next scan.
+ * the written folder carries the written folder artwork. This keeps the library
+ * and edit views current without waiting for the next index load.
  */
 export function useMusicIndexFolderArtworkPatch() {
   const dispatch = Hooks.useDispatch();
@@ -248,13 +246,13 @@ export function useMusicIndexFolderArtworkPatch() {
   const servedIndexVersion = $$.getMusicServedIndexVersion();
 
   return React.useCallback(
-    (folderArtworkPath: string) => {
-      const folderDir = getDirName(folderArtworkPath);
+    (folderArtwork: FolderArtworkFile) => {
+      const folderDir = getDirName(folderArtwork.path);
       dispatch(
         A.setMusicTracks(
           tracks.map((track) =>
             getDirName(track.path) === folderDir
-              ? { ...track, folderArtworkPath }
+              ? { ...track, ...folderArtworkFields(folderArtwork) }
               : track,
           ),
           needsRescan,
@@ -278,7 +276,7 @@ export function useMusicIndexFolderArtworkClear() {
         A.setMusicTracks(
           tracks.map((track) =>
             getDirName(track.path) === folderDir && track.folderArtworkPath
-              ? { ...track, folderArtworkPath: null }
+              ? { ...track, ...folderArtworkFields(null) }
               : track,
           ),
           needsRescan,
@@ -341,7 +339,7 @@ interface FolderArtworkDropOptions {
   /** When false, drags are ignored (no drop target, no `dragging` class). */
   canEdit?: boolean;
   /** Extra work after the write, on top of the in-memory index patch. */
-  onSaved?: (folderArtworkPath: string) => void;
+  onSaved?: (folderArtwork: FolderArtworkFile) => void;
 }
 
 /**
@@ -361,9 +359,9 @@ export function useFolderArtworkDrop({
   const patchIndex = useMusicIndexFolderArtworkPatch();
 
   const handleSaved = React.useCallback(
-    (folderArtworkPath: string) => {
-      patchIndex(folderArtworkPath);
-      onSaved?.(folderArtworkPath);
+    (folderArtwork: FolderArtworkFile) => {
+      patchIndex(folderArtwork);
+      onSaved?.(folderArtwork);
     },
     [patchIndex, onSaved],
   );
@@ -406,7 +404,7 @@ interface FolderArtworkPasteOptions {
   trackPath: string | null;
   canEdit?: boolean;
   isActive?: () => boolean;
-  onSaved?: (folderArtworkPath: string) => void;
+  onSaved?: (folderArtwork: FolderArtworkFile) => void;
   /** When provided, pasted images are handed over instead of written. */
   onPasteImage?: (blob: Blob) => void;
 }
@@ -423,9 +421,9 @@ export function useFolderArtworkPaste({
 
   const { saveStatus, save } = useFolderArtworkSave(
     serverUrl,
-    (folderArtworkPath) => {
-      patchIndex(folderArtworkPath);
-      onSaved?.(folderArtworkPath);
+    (folderArtwork) => {
+      patchIndex(folderArtwork);
+      onSaved?.(folderArtwork);
     },
   );
 

@@ -119,6 +119,8 @@ const PLAYING_TRACK: T.TrackMetadata = {
   size: 1024,
   mtime: '2024-01-01T00:00:00Z',
   folderArtworkPath: null,
+  folderArtworkFingerprint: null,
+  folderArtworkSize: null,
   hasEmbeddedArtwork: false,
 };
 
