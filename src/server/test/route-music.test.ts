@@ -861,4 +861,53 @@ describe('POST /music/delete-tracks directory cleanup', () => {
     assert.equal(await exists(join(server.mountDir, 'Boards of Canada')), true);
     assert.equal(await exists(keepDir), true);
   });
+
+  it('deletes several tracks in one request, reports the ones it could not, and patches the index', async () => {
+    const albumDir = join(server.mountDir, 'Aphex Twin', 'Drukqs');
+    await mkdir(albumDir, { recursive: true });
+    for (const name of ['01 - Jynweythek.mp3', '02 - Vordhosbn.mp3']) {
+      await writeFile(join(albumDir, name), buildMp3WithTags({ title: name }));
+    }
+    await writeFile(
+      join(albumDir, '03 - Kesson Dalef.mp3'),
+      buildMp3WithTags({ title: 'Kesson Dalef' }),
+    );
+    await fetch(`${server.baseUrl}/music/music-index/scan`, {
+      method: 'POST',
+    });
+
+    const res = await fetch(`${server.baseUrl}/music/delete-tracks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paths: [
+          '/Aphex Twin/Drukqs/01 - Jynweythek.mp3',
+          '/Aphex Twin/Drukqs/nope.mp3',
+          '/Aphex Twin/Drukqs/02 - Vordhosbn.mp3',
+        ],
+      }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as T.DeleteTracksResponse;
+    assert.deepEqual(body.deleted, [
+      '/Aphex Twin/Drukqs/01 - Jynweythek.mp3',
+      '/Aphex Twin/Drukqs/02 - Vordhosbn.mp3',
+    ]);
+    assert.deepEqual(
+      body.errors.map((error) => error.path),
+      ['/Aphex Twin/Drukqs/nope.mp3'],
+    );
+    assert.equal(body.index.status, 'updated');
+
+    const index = (await (
+      await fetch(`${server.baseUrl}/music/music-index`)
+    ).json()) as T.MusicIndex;
+    assert.deepEqual(
+      index.tracks
+        .map((track) => track.path)
+        .filter((path) => path.startsWith('/Aphex Twin/')),
+      ['/Aphex Twin/Drukqs/03 - Kesson Dalef.mp3'],
+    );
+    assert.equal(await exists(join(albumDir, '03 - Kesson Dalef.mp3')), true);
+  });
 });

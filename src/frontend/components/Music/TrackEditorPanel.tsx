@@ -38,7 +38,6 @@ const DETAIL_GROUP_ORDER: DetailFieldGroup[] = [
 ];
 
 const BULK_LIVE_TAGS_CUTOFF = 200;
-const BULK_TAG_FETCH_CONCURRENCY = 6;
 const BULK_PROGRESS_UPDATE_INTERVAL = 150;
 export const BULK_SMALL_LOAD_NOTICE_DELAY = 1500;
 const TEXT_MIXED_PLACEHOLDER = 'Mixed';
@@ -153,29 +152,6 @@ function aggregateDetailFieldValues(
   }
 
   return { values, placeholders };
-}
-
-async function mapWithConcurrency<T>(
-  items: T[],
-  concurrency: number,
-  signal: AbortSignal,
-  fn: (item: T) => Promise<void>,
-): Promise<void> {
-  let nextIndex = 0;
-  const workers = Array.from(
-    { length: Math.min(concurrency, items.length) },
-    async () => {
-      while (nextIndex < items.length) {
-        if (signal.aborted) {
-          return;
-        }
-        const item = items[nextIndex] as T;
-        nextIndex++;
-        await fn(item);
-      }
-    },
-  );
-  await Promise.all(workers);
 }
 
 function buildDetailChanges(
@@ -450,41 +426,20 @@ export const TrackEditorPanel = React.forwardRef<
     });
     scheduleBulkLoadingNotice(currentTracks.length);
     try {
-      await mapWithConcurrency(
-        currentTracks,
-        BULK_TAG_FETCH_CONCURRENCY,
-        abortController.signal,
-        async (selectedTrack) => {
-          try {
-            const res = await fetch(
-              `${server.url}/music/track-tags?path=${encodeURIComponent(
-                selectedTrack.path,
-              )}`,
-              { signal: abortController.signal },
-            );
-            if (!res.ok) {
-              throw new Error(`${res.status} ${res.statusText}`);
-            }
-            bulkTagsByPathRef.current.set(
-              selectedTrack.path,
-              (await res.json()) as TrackTagsResponse,
-            );
-          } catch (err: unknown) {
-            if (
-              err instanceof Error &&
-              (err.name === 'AbortError' || abortController.signal.aborted)
-            ) {
-              throw err;
-            }
-            bulkProgressRef.current.failed++;
-          } finally {
-            if (!abortController.signal.aborted) {
-              bulkProgressRef.current.loaded++;
-              bulkProgressCommit(requestId);
-            }
-          }
-        },
-      );
+      const res = await fetch(`${server.url}/music/track-tags-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paths: currentTracks.map((track) => track.path),
+        }),
+        signal: abortController.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`${res.status} ${res.statusText}`);
+      }
+      const { tags, errors } = (await res.json()) as T.TrackTagsBatchResponse;
+      bulkTagsByPathRef.current = new Map(Object.entries(tags));
+      bulkProgressRef.current.failed = errors.length;
       if (requestId === tagRequestId.current) {
         if (abortController.signal.aborted) {
           return;

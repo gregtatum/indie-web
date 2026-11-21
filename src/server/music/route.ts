@@ -323,11 +323,9 @@ export function musicRoute(mountPath: MountPath) {
    * human-readable strings. Binary values (e.g. embedded pictures) are
    * represented as '[binary]'. Grouped by tag format (e.g. 'ID3v2.4', 'vorbis').
    */
-  route.get('/track-tags', async (req): Promise<T.TrackTagsResponse> => {
-    const clientPath = req.query.path;
-    if (typeof clientPath !== 'string' || !clientPath) {
-      throw new ClientError('Missing path query parameter.');
-    }
+  async function readTrackTags(
+    clientPath: string,
+  ): Promise<T.TrackTagsResponse> {
     const resolvedPath = mountPath.resolve(clientPath);
     if (!resolvedPath) {
       throw new ClientError('Invalid path.');
@@ -353,7 +351,44 @@ export function musicRoute(mountPath: MountPath) {
       size: stats.size,
     };
     return { blocks, resolved, audio };
+  }
+
+  route.get('/track-tags', async (req): Promise<T.TrackTagsResponse> => {
+    const clientPath = req.query.path;
+    if (typeof clientPath !== 'string' || !clientPath) {
+      throw new ClientError('Missing path query parameter.');
+    }
+    return readTrackTags(clientPath);
   });
+
+  /**
+   * Reads the raw tags for many tracks in one request. Per-track failures are
+   * reported in `errors` and do not prevent the other tracks from loading.
+   */
+  route.post(
+    '/track-tags-batch',
+    async (req): Promise<T.TrackTagsBatchResponse> => {
+      const { paths } = req.body as T.TrackTagsBatchRequest;
+      if (!Array.isArray(paths) || paths.length === 0) {
+        throw new ClientError('Missing or empty paths array.');
+      }
+      const tags: T.TrackTagsBatchResponse['tags'] = {};
+      const errors: T.TrackTagsBatchResponse['errors'] = [];
+      for (const path of paths) {
+        try {
+          tags[path] = await readTrackTags(path);
+        } catch (error) {
+          console.error(error);
+          errors.push({
+            path,
+            message:
+              error instanceof Error ? error.message : 'Unable to read tags.',
+          });
+        }
+      }
+      return { tags, errors };
+    },
+  );
 
   /**
    * Serves a folder artwork image stored in an album directory.

@@ -196,6 +196,15 @@ export interface TrackAudioInfo {
   size: number;
 }
 
+export interface TrackTagsBatchRequest {
+  paths: string[];
+}
+
+export interface TrackTagsBatchResponse {
+  tags: Record<string, TrackTagsResponse>;
+  errors: Array<{ path: string; message: string }>;
+}
+
 export interface TrackTagsResponse {
   blocks: Array<{
     format: string;

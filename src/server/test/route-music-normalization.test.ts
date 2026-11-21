@@ -257,6 +257,67 @@ describe('GET /music/track-tags resolved values agree with the scanner; raw tag 
   );
 });
 
+describe('POST /music/track-tags-batch', () => {
+  let server: TestServer;
+  before(async () => {
+    server = await createTestServer((app, mountPath) => {
+      app.use('/music', musicRoute(mountPath));
+    });
+  });
+  after(() => server.close());
+
+  it(
+    'returns the same tags as the single-track route and reports unreadable paths without failing the rest',
+    withLogs(['ENOENT'], async () => {
+      await writeFile(
+        join(server.mountDir, 'one.mp3'),
+        buildMp3WithNativeBlocks({
+          id3v2Blocks: [{ version: 3, frames: [{ id: 'TIT2', text: 'One' }] }],
+        }),
+      );
+      await writeFile(
+        join(server.mountDir, 'two.mp3'),
+        buildMp3WithNativeBlocks({
+          id3v2Blocks: [{ version: 3, frames: [{ id: 'TIT2', text: 'Two' }] }],
+        }),
+      );
+
+      const res = await fetch(`${server.baseUrl}/music/track-tags-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paths: ['/one.mp3', '/missing.mp3', '/two.mp3'],
+        }),
+      });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as T.TrackTagsBatchResponse;
+
+      assert.deepEqual(Object.keys(body.tags).sort(), ['/one.mp3', '/two.mp3']);
+      assert.deepEqual(
+        body.tags['/one.mp3'],
+        await getTrackTags(server, '/one.mp3'),
+      );
+      assert.equal(body.tags['/two.mp3'].resolved.TIT2, 'Two');
+      assert.deepEqual(
+        body.errors.map((error) => error.path),
+        ['/missing.mp3'],
+      );
+    }),
+  );
+
+  it(
+    'rejects an empty paths array',
+    withLogs(['Missing or empty paths array.'], async () => {
+      const res = await fetch(`${server.baseUrl}/music/track-tags-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: [] }),
+      });
+      assert.equal(res.status, 400);
+    }),
+  );
+});
+
 describe('POST /music/write-track-tags eagerly migrates missing fields into ID3v2.3', () => {
   let server: TestServer;
   before(async () => {

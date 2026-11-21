@@ -275,6 +275,66 @@ describe('drag-and-drop import staging', () => {
     assert.ok(!poolFiles.includes('reqdup-b.mp3'));
   });
 
+  it('removes several staged tracks in one request without disturbing the rest of the pool', async () => {
+    const pathA = await stageTrack(server, 'rm-a.mp3', { title: 'Rm A' });
+    const pathB = await stageTrack(server, 'rm-b.mp3', { title: 'Rm B' });
+    const pathC = await stageTrack(server, 'rm-c.mp3', { title: 'Rm C' });
+    await fetch(`${server.baseUrl}/music/staging-pool`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trackPaths: [pathA, pathB, pathC] }),
+    });
+
+    const res = await fetch(`${server.baseUrl}/music/delete-tracks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: [pathA, pathB] }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as T.DeleteTracksResponse;
+    assert.deepEqual(body.deleted, [pathA, pathB]);
+    assert.deepEqual(body.errors, []);
+
+    const poolFiles = await readdir(join(server.mountDir, '.music-staging'));
+    assert.ok(!poolFiles.includes('rm-a.mp3'));
+    assert.ok(!poolFiles.includes('rm-b.mp3'));
+    assert.ok(poolFiles.includes('rm-c.mp3'));
+
+    const pool = (await (
+      await fetch(`${server.baseUrl}/music/staging-pool`)
+    ).json()) as T.TrackMetadata[];
+    assert.ok(pool.some((track) => track.path === pathC));
+    assert.ok(!pool.some((track) => track.path === pathA));
+  });
+
+  it('keeps the staging folder and its index when the last staged track is removed', async () => {
+    const stagedPath = await stageTrack(server, 'rm-last.mp3', {
+      title: 'Rm Last',
+    });
+    await fetch(`${server.baseUrl}/music/staging-pool`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trackPaths: [stagedPath] }),
+    });
+    const pool = (await (
+      await fetch(`${server.baseUrl}/music/staging-pool`)
+    ).json()) as T.TrackMetadata[];
+
+    const res = await fetch(`${server.baseUrl}/music/delete-tracks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths: pool.map((track) => track.path) }),
+    });
+    assert.equal(res.status, 200);
+
+    const poolFiles = await readdir(join(server.mountDir, '.music-staging'));
+    assert.deepEqual(
+      poolFiles.filter((name) => !name.startsWith('.')),
+      [],
+    );
+    assert.ok(poolFiles.includes('.staging-index.json'));
+  });
+
   describe('album artwork', () => {
     const stagingDir = () => join(server.mountDir, '.music-staging');
     const jpeg = (seed: number) =>
