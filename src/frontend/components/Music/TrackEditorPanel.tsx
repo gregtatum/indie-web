@@ -36,7 +36,6 @@ const DETAIL_GROUP_ORDER: DetailFieldGroup[] = [
   'notes',
 ];
 
-const BULK_LIVE_TAGS_CUTOFF = 200;
 export const BULK_SMALL_LOAD_NOTICE_DELAY = 1500;
 const TEXT_MIXED_PLACEHOLDER = 'Mixed';
 const UNSUPPORTED_FRAME_TITLE = 'Not supported for this file type.';
@@ -68,7 +67,6 @@ type BulkTagsState =
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'loaded'; tagsByPath: Map<string, T.TrackTagsBatchEntry> }
-  | { status: 'skipped' }
   | { status: 'error'; failed: number; total: number };
 
 interface DetailFormPresentation {
@@ -248,7 +246,7 @@ export const TrackEditorPanel = React.forwardRef<
   });
   const [showBulkLoadingNotice, setShowBulkLoadingNotice] =
     React.useState(false);
-  const [bulkForceLoadAll, setBulkForceLoadAll] = React.useState(false);
+  const [bulkLoadAttempt, setBulkLoadAttempt] = React.useState(0);
   const [isSaving, setIsSaving] = React.useState(false);
   const [fieldStatus, setFieldStatus] = React.useState<
     Partial<Record<DetailFormValueKey, 'saving' | 'error'>>
@@ -288,17 +286,13 @@ export const TrackEditorPanel = React.forwardRef<
     }
   }
 
-  function scheduleBulkLoadingNotice(total: number) {
+  function scheduleBulkLoadingNotice() {
     clearBulkLoadingNoticeDelay();
-    if (total < BULK_LIVE_TAGS_CUTOFF) {
-      setShowBulkLoadingNotice(false);
-      bulkLoadingNoticeTimeoutRef.current = window.setTimeout(() => {
-        bulkLoadingNoticeTimeoutRef.current = null;
-        setShowBulkLoadingNotice(true);
-      }, BULK_SMALL_LOAD_NOTICE_DELAY);
-    } else {
+    setShowBulkLoadingNotice(false);
+    bulkLoadingNoticeTimeoutRef.current = window.setTimeout(() => {
+      bulkLoadingNoticeTimeoutRef.current = null;
       setShowBulkLoadingNotice(true);
-    }
+    }, BULK_SMALL_LOAD_NOTICE_DELAY);
   }
 
   function getIndexDetailPresentation() {
@@ -311,15 +305,6 @@ export const TrackEditorPanel = React.forwardRef<
     setFormState(presentation.values);
     setFormPlaceholders(presentation.placeholders);
     setCloseConfirmPending(false);
-  }
-
-  function startBulkTagLoad() {
-    abortBulkTagLoad();
-    resetBulkFormFromIndex();
-    bulkTagsByPathRef.current = new Map();
-    setBulkTagsState({ status: 'loading' });
-    scheduleBulkLoadingNotice(editTracks.length);
-    setBulkForceLoadAll(true);
   }
 
   function setNumericField(key: DetailFormValueKey, value: string) {
@@ -368,25 +353,11 @@ export const TrackEditorPanel = React.forwardRef<
     const currentTracks = editTracksRef.current;
     abortBulkTagLoad();
 
-    if (currentTracks.length > BULK_LIVE_TAGS_CUTOFF && !bulkForceLoadAll) {
-      const presentation = aggregateDetailFieldValues(
-        currentTracks,
-        null,
-        'index',
-      );
-      setBulkTagsState({ status: 'skipped' });
-      setShowBulkLoadingNotice(false);
-      setBaselineFormState(presentation.values);
-      setFormState(presentation.values);
-      setFormPlaceholders(presentation.placeholders);
-      return;
-    }
-
     const abortController = new AbortController();
     bulkAbortControllerRef.current = abortController;
     bulkTagsByPathRef.current = new Map();
     setBulkTagsState({ status: 'loading' });
-    scheduleBulkLoadingNotice(currentTracks.length);
+    scheduleBulkLoadingNotice();
     try {
       const res = await fetch(`${server.url}/music/track-tags-batch`, {
         method: 'POST',
@@ -453,7 +424,7 @@ export const TrackEditorPanel = React.forwardRef<
     isBulkEdit,
     bulkTrackKey,
     resolvedEditTrackKey,
-    bulkForceLoadAll,
+    bulkLoadAttempt,
     server.url,
   ]);
 
@@ -471,7 +442,6 @@ export const TrackEditorPanel = React.forwardRef<
     setTagsState({ status: 'loading' });
     setBulkTagsState(isBulkEdit ? { status: 'loading' } : { status: 'idle' });
     setShowBulkLoadingNotice(false);
-    setBulkForceLoadAll(false);
     abortBulkTagLoad();
     setIsSaving(false);
     setCloseConfirmPending(false);
@@ -985,26 +955,7 @@ export const TrackEditorPanel = React.forwardRef<
     ? bulkTagsState.status === 'loading'
     : tagsState.status !== 'loaded';
   const detailsNotices: React.ReactNode[] = [];
-  if (isBulkEdit && bulkTagsState.status === 'skipped') {
-    detailsNotices.push(
-      <div
-        key="index-skipped"
-        className="editTrackModalIndexNotice"
-        role="status"
-      >
-        <span className="editTrackModalIndexNoticeText">
-          Using track details from the library scan.
-        </span>
-        <button
-          type="button"
-          className="editTrackModalIndexNoticeButton"
-          onClick={startBulkTagLoad}
-        >
-          Load all {editTracks.length} tracks
-        </button>
-      </div>,
-    );
-  } else if (
+  if (
     isBulkEdit &&
     bulkTagsState.status === 'loading' &&
     showBulkLoadingNotice
@@ -1037,7 +988,7 @@ export const TrackEditorPanel = React.forwardRef<
         <button
           type="button"
           className="editTrackModalIndexNoticeButton"
-          onClick={startBulkTagLoad}
+          onClick={() => setBulkLoadAttempt((attempt) => attempt + 1)}
         >
           Retry
         </button>

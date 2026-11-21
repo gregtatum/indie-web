@@ -324,12 +324,15 @@ export function musicRoute(mountPath: MountPath) {
    * human-readable strings. Binary values (e.g. embedded pictures) are
    * represented as '[binary]'. Grouped by tag format (e.g. 'ID3v2.4', 'vorbis').
    */
-  async function parseTrackTags(clientPath: string, duration: boolean) {
+  async function parseTrackTags(
+    clientPath: string,
+    options: { duration: boolean; skipCovers: boolean },
+  ) {
     const resolvedPath = mountPath.resolve(clientPath);
     if (!resolvedPath) {
       throw new ClientError('Invalid path.');
     }
-    const meta = await parseFile(resolvedPath, { duration });
+    const meta = await parseFile(resolvedPath, options);
     const blocks = serializeTagBlocks(meta.native ?? {});
     const resolved: Record<string, string> = {};
     for (const frameId of APP_FRAME_IDS) {
@@ -346,7 +349,7 @@ export function musicRoute(mountPath: MountPath) {
   ): Promise<T.TrackTagsResponse> {
     const { resolvedPath, meta, blocks, resolved } = await parseTrackTags(
       clientPath,
-      /* duration */ true,
+      { duration: true, skipCovers: false },
     );
     const stats = await fs.stat(resolvedPath);
     const { format } = meta;
@@ -362,15 +365,17 @@ export function musicRoute(mountPath: MountPath) {
     return { blocks, resolved, audio };
   }
 
+  const TRACK_TAGS_BATCH_CONCURRENCY = 4;
+
   const BULK_EDIT_BLOCK_FRAME_ID = `TXXX:${PREFER_COMPOSER_GROUPING_TAG_DESCRIPTION}`;
 
   async function readTrackTagsForBulkEdit(
     clientPath: string,
   ): Promise<T.TrackTagsBatchEntry> {
-    const { blocks, resolved } = await parseTrackTags(
-      clientPath,
-      /* duration */ false,
-    );
+    const { blocks, resolved } = await parseTrackTags(clientPath, {
+      duration: false,
+      skipCovers: true,
+    });
     return {
       resolved,
       blocks: blocks
@@ -405,20 +410,37 @@ export function musicRoute(mountPath: MountPath) {
       if (!Array.isArray(paths) || paths.length === 0) {
         throw new ClientError('Missing or empty paths array.');
       }
+      const entries = new Array<T.TrackTagsBatchEntry | Error>(paths.length);
+      let nextIndex = 0;
+      const workers = Array.from(
+        { length: Math.min(TRACK_TAGS_BATCH_CONCURRENCY, paths.length) },
+        async () => {
+          while (nextIndex < paths.length) {
+            const index = nextIndex++;
+            try {
+              entries[index] = await readTrackTagsForBulkEdit(paths[index]);
+            } catch (error) {
+              console.error(error);
+              entries[index] =
+                error instanceof Error
+                  ? error
+                  : new Error('Unable to read tags.');
+            }
+          }
+        },
+      );
+      await Promise.all(workers);
+
       const tags: T.TrackTagsBatchResponse['tags'] = {};
       const errors: T.TrackTagsBatchResponse['errors'] = [];
-      for (const path of paths) {
-        try {
-          tags[path] = await readTrackTagsForBulkEdit(path);
-        } catch (error) {
-          console.error(error);
-          errors.push({
-            path,
-            message:
-              error instanceof Error ? error.message : 'Unable to read tags.',
-          });
+      paths.forEach((path, index) => {
+        const entry = entries[index];
+        if (entry instanceof Error) {
+          errors.push({ path, message: entry.message });
+        } else {
+          tags[path] = entry;
         }
-      }
+      });
       return { tags, errors };
     },
   );
