@@ -166,6 +166,10 @@ function useFilterUrlSync(
   const { dispatch, getState } = Hooks.useStore();
   const pendingTrackParamRef = React.useRef<string | null>(null);
   const isFirstRender = React.useRef(true);
+  const searchParamsRef = React.useRef(searchParams);
+  searchParamsRef.current = searchParams;
+  const setSearchParamsRef = React.useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
   const panelSelectionsRef = React.useRef(panelSelections);
   panelSelectionsRef.current = panelSelections;
   const selectedTrackPathsRef = React.useRef(selectedTrackPaths);
@@ -218,34 +222,30 @@ function useFilterUrlSync(
       isFirstRender.current = false;
       return;
     }
-    setSearchParams(
-      (prev) => {
-        const params = new URLSearchParams(prev);
-        const currentPanelSelections = panelSelectionsRef.current;
-        const currentSelectedTrackPaths = selectedTrackPathsRef.current;
-        params.delete('genre');
-        params.delete('artist');
-        params.delete('album');
-        params.delete('track');
-        appendUrlValues(params, 'genre', currentPanelSelections.genre);
-        appendUrlValues(params, 'artist', currentPanelSelections.artist);
-        appendUrlValues(params, 'album', currentPanelSelections.album);
-        const trackParam = trackPathsToUrl(
-          currentSelectedTrackPaths,
-          filteredTracksRef.current,
-        );
-        if (trackParam) {
-          params.set('track', trackParam);
-        }
-        if (trackParam === null) {
-          params.delete('edit');
-          params.delete('tab');
-        }
-        return params;
-      },
-      { replace: true },
+    const params = new URLSearchParams(searchParamsRef.current);
+    params.delete('genre');
+    params.delete('artist');
+    params.delete('album');
+    params.delete('track');
+    appendUrlValues(params, 'genre', panelSelectionsRef.current.genre);
+    appendUrlValues(params, 'artist', panelSelectionsRef.current.artist);
+    appendUrlValues(params, 'album', panelSelectionsRef.current.album);
+    const trackParam = trackPathsToUrl(
+      selectedTrackPathsRef.current,
+      filteredTracksRef.current,
     );
-  }, [panelSelections, selectedTrackPathsKey, filteredTracks, setSearchParams]);
+    if (trackParam) {
+      params.set('track', trackParam);
+    }
+    if (trackParam === null) {
+      params.delete('edit');
+      params.delete('tab');
+    }
+    if (params.toString() === searchParamsRef.current.toString()) {
+      return;
+    }
+    setSearchParamsRef.current(params, { replace: true });
+  }, [panelSelections, selectedTrackPathsKey, filteredTracks]);
 }
 
 function parseStagingViewFromUrl(
