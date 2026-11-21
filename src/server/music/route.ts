@@ -26,6 +26,7 @@ import {
   dedupeStagedTracks,
   deleteTrackFile,
   embedArtworkIntoTrack,
+  findEmbeddedPicture,
   installScanCrashGuard,
   listStagingPoolTracks,
   performScan,
@@ -326,14 +327,25 @@ export function musicRoute(mountPath: MountPath) {
    */
   async function parseTrackTags(
     clientPath: string,
-    options: { duration: boolean; skipCovers: boolean },
+    options: {
+      duration: boolean;
+      skipCovers: boolean;
+      pictures: 'omit' | 'describe';
+    },
   ) {
     const resolvedPath = mountPath.resolve(clientPath);
     if (!resolvedPath) {
       throw new ClientError('Invalid path.');
     }
-    const meta = await parseFile(resolvedPath, options);
-    const blocks = serializeTagBlocks(meta.native ?? {});
+    const meta = await parseFile(resolvedPath, {
+      duration: options.duration,
+      skipCovers: options.skipCovers,
+    });
+    const stats = await fs.stat(resolvedPath);
+    const blocks = serializeTagBlocks(
+      meta.native ?? {},
+      options.pictures === 'describe' ? getFileVersion(stats) : undefined,
+    );
     const resolved: Record<string, string> = {};
     for (const frameId of APP_FRAME_IDS) {
       const value = resolveTagValue(blocks, frameId);
@@ -341,17 +353,17 @@ export function musicRoute(mountPath: MountPath) {
         resolved[frameId] = value;
       }
     }
-    return { resolvedPath, meta, blocks, resolved };
+    return { stats, meta, blocks, resolved };
   }
 
   async function readTrackTags(
     clientPath: string,
   ): Promise<T.TrackTagsResponse> {
-    const { resolvedPath, meta, blocks, resolved } = await parseTrackTags(
-      clientPath,
-      { duration: true, skipCovers: false },
-    );
-    const stats = await fs.stat(resolvedPath);
+    const { stats, meta, blocks, resolved } = await parseTrackTags(clientPath, {
+      duration: true,
+      skipCovers: false,
+      pictures: 'describe',
+    });
     const { format } = meta;
     const audio: T.TrackAudioInfo = {
       container: format.container ?? null,
@@ -365,6 +377,63 @@ export function musicRoute(mountPath: MountPath) {
     return { blocks, resolved, audio };
   }
 
+  function getFileVersion(stats: { size: number; mtimeMs: number }): string {
+    return `${stats.size}-${Math.trunc(stats.mtimeMs)}`;
+  }
+
+  /**
+   * Serves one embedded picture of an audio file as an image. The `index`
+   * matches `picture.index` in the /track-tags response. The ETag comes from
+   * the file's stat so revalidation never has to parse the file. When the
+   * client passes the `v` it was given as `picture.version`, the URL is unique
+   * to this file content and the response is cached indefinitely.
+   */
+  route.addBlobRoute('GET', '/embedded-artwork', async (req, res) => {
+    const clientPath = req.query.path;
+    const index = Number(req.query.index);
+    if (typeof clientPath !== 'string' || !clientPath) {
+      throw new ClientError('Missing path query parameter.');
+    }
+    if (!Number.isInteger(index) || index < 0) {
+      throw new ClientError('Invalid index query parameter.');
+    }
+    const resolvedPath = mountPath.resolve(clientPath);
+    if (!resolvedPath) {
+      throw new ClientError('Invalid path.');
+    }
+
+    let stats: Awaited<ReturnType<typeof fs.stat>>;
+    try {
+      stats = await fs.stat(resolvedPath);
+    } catch {
+      res.status(404).send('Not found.');
+      return;
+    }
+
+    const version = getFileVersion(stats);
+    const etag = `"${version}-${index}"`;
+    const cacheControl =
+      req.query.v === version
+        ? 'private, max-age=31536000, immutable'
+        : 'no-cache';
+    if (req.headers['if-none-match'] === etag) {
+      res.setHeader('Cache-Control', cacheControl);
+      res.status(304).end();
+      return;
+    }
+
+    const meta = await parseFile(resolvedPath, { duration: false });
+    const picture = findEmbeddedPicture(meta.native ?? {}, index);
+    if (!picture) {
+      res.status(404).send('Not found.');
+      return;
+    }
+    res.setHeader('Content-Type', picture.contentType);
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', cacheControl);
+    res.send(picture.data);
+  });
+
   const TRACK_TAGS_BATCH_CONCURRENCY = 4;
 
   const BULK_EDIT_BLOCK_FRAME_ID = `TXXX:${PREFER_COMPOSER_GROUPING_TAG_DESCRIPTION}`;
@@ -375,6 +444,7 @@ export function musicRoute(mountPath: MountPath) {
     const { blocks, resolved } = await parseTrackTags(clientPath, {
       duration: false,
       skipCovers: true,
+      pictures: 'omit',
     });
     return {
       resolved,
@@ -481,8 +551,9 @@ export function musicRoute(mountPath: MountPath) {
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'no-cache');
     const stream = createReadStream(resolvedPath);
+    res.on('close', () => stream.destroy());
     stream.pipe(res);
-    await finished(stream);
+    await finished(stream).catch(() => {});
   });
 
   /**

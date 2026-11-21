@@ -1,7 +1,15 @@
 import { describe as nodeDescribe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { writeFile, readFile, mkdir, readdir, rm } from 'node:fs/promises';
+import {
+  writeFile,
+  readFile,
+  mkdir,
+  readdir,
+  rm,
+  stat,
+  utimes,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseFile } from 'music-metadata';
 import { runFfmpeg } from '../music/ffmpeg.ts';
@@ -326,6 +334,118 @@ describe('HEAD /music/artwork — report size without a body', () => {
         { method: 'HEAD' },
       );
       assert.equal(res.status, 404);
+    }),
+  );
+});
+
+describe('GET /music/embedded-artwork — serve embedded pictures as images', () => {
+  let server: TestServer;
+  before(async () => {
+    server = await createTestServer((app, mountPath) => {
+      app.use('/music', musicRoute(mountPath));
+    });
+  });
+  after(() => server.close());
+
+  const url = (path: string, index: number) =>
+    `${server.baseUrl}/music/embedded-artwork?path=${encodeURIComponent(
+      path,
+    )}&index=${index}`;
+
+  it(
+    'serves the picture that /track-tags describes, and revalidates cheaply',
+    withLogs([], async () => {
+      await writeFile(
+        join(server.mountDir, 'covered.mp3'),
+        buildMp3WithTags({ title: 'Covered', apic: MINIMAL_JPEG }),
+      );
+
+      const tagsRes = await fetch(
+        `${server.baseUrl}/music/track-tags?path=${encodeURIComponent('/covered.mp3')}`,
+      );
+      const tags = (await tagsRes.json()) as T.TrackTagsResponse;
+      const picture = tags.blocks
+        .flatMap((block) => block.tags)
+        .find((tag) => tag.picture)?.picture;
+      assert.deepEqual(picture, {
+        index: 0,
+        size: MINIMAL_JPEG.length,
+        version: picture?.version,
+      });
+      assert.match(picture!.version, /^\d+-\d+$/);
+      assert.ok(!JSON.stringify(tags).includes('"binary"'));
+
+      const res = await fetch(url('/covered.mp3', 0));
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-cache');
+      assert.equal(res.headers.get('content-type'), 'image/jpeg');
+      assert.equal(
+        Buffer.compare(Buffer.from(await res.arrayBuffer()), MINIMAL_JPEG),
+        0,
+      );
+
+      const etag = res.headers.get('etag')!;
+      const revalidated = await fetch(url('/covered.mp3', 0), {
+        headers: { 'If-None-Match': etag },
+      });
+      assert.equal(revalidated.status, 304);
+
+      const versioned = await fetch(
+        `${url('/covered.mp3', 0)}&v=${picture!.version}`,
+        { headers: { 'If-None-Match': etag } },
+      );
+      assert.equal(versioned.status, 304);
+      assert.equal(
+        versioned.headers.get('cache-control'),
+        'private, max-age=31536000, immutable',
+      );
+    }),
+  );
+
+  it(
+    'answers a matching If-None-Match without parsing the file',
+    withLogs([], async () => {
+      const filePath = join(server.mountDir, 'unparsed.mp3');
+      const mtime = new Date('2024-01-01T00:00:00Z');
+      await writeFile(
+        filePath,
+        buildMp3WithTags({ title: 'Unparsed', apic: MINIMAL_JPEG }),
+      );
+      await utimes(filePath, mtime, mtime);
+      const first = await fetch(url('/unparsed.mp3', 0));
+      const etag = first.headers.get('etag')!;
+      await first.arrayBuffer();
+
+      const { size } = await stat(filePath);
+      await writeFile(filePath, Buffer.alloc(size, 0));
+      await utimes(filePath, mtime, mtime);
+
+      const revalidated = await fetch(url('/unparsed.mp3', 0), {
+        headers: { 'If-None-Match': etag },
+      });
+      assert.equal(revalidated.status, 304);
+    }),
+  );
+
+  it(
+    'returns 404 when the file has no picture at that index',
+    withLogs([], async () => {
+      await writeFile(
+        join(server.mountDir, 'bare.mp3'),
+        buildMp3WithTags({ title: 'Bare' }),
+      );
+      const res = await fetch(url('/bare.mp3', 0));
+      assert.equal(res.status, 404);
+    }),
+  );
+
+  it(
+    'returns 400 for a missing or invalid index',
+    withLogs(['Invalid index query parameter.'], async () => {
+      const res = await fetch(
+        `${server.baseUrl}/music/embedded-artwork?path=${encodeURIComponent('/bare.mp3')}`,
+      );
+      assert.equal(res.status, 400);
     }),
   );
 });

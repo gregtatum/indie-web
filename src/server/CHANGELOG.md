@@ -10,6 +10,12 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Embedded cover art is no longer sent inside the `/music/track-tags` JSON. It
+  is served as a cacheable image from `/music/embedded-artwork`, which makes
+  switching tracks in the editor much lighter on slow connections.
+
 ## [3.10.1] - 2026-11-15
 
 ### Fixed

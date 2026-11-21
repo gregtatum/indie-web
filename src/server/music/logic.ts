@@ -1799,6 +1799,18 @@ function toBinaryBase64(value: Buffer | Uint8Array): string {
       );
 }
 
+/**
+ * Builds a human-readable label from the non-binary fields of a tag value
+ * (e.g. APIC: "image/jpeg — Cover (front)").
+ */
+function describeBinaryObject(obj: Record<string, unknown>): string {
+  const { data: _data, ...rest } = obj;
+  const parts = Object.entries(rest)
+    .filter(([, v]) => v !== '' && v !== null && v !== undefined)
+    .map(([, v]) => String(v));
+  return parts.length > 0 ? parts.join(' — ') : '[binary]';
+}
+
 function serializeTag(value: unknown): { value: string; binary?: string } {
   if (value === null || value === undefined) {
     return { value: '' };
@@ -1818,14 +1830,9 @@ function serializeTag(value: unknown): { value: string; binary?: string } {
   if (typeof value === 'object') {
     const obj = value as Record<string, unknown>;
     if ('data' in obj && isBinary(obj.data)) {
-      // Build a human-readable label from non-binary fields (e.g. APIC: "image/jpeg — Cover (front)")
-      const { data: _data, ...rest } = obj;
-      const parts = Object.entries(rest)
-        .filter(([, v]) => v !== '' && v !== null && v !== undefined)
-        .map(([, v]) => String(v));
       return {
-        value: parts.length > 0 ? parts.join(' — ') : '[binary]',
-        binary: toBinaryBase64(obj.data as Buffer | Uint8Array),
+        value: describeBinaryObject(obj),
+        binary: toBinaryBase64(obj.data),
       };
     }
     try {
@@ -1837,24 +1844,104 @@ function serializeTag(value: unknown): { value: string; binary?: string } {
   return { value: String(value) };
 }
 
+type RawNativeTags = Record<string, Array<{ id: string; value: unknown }>>;
+
+const PICTURE_FRAME_IDS = new Set(['APIC', 'covr']);
+
+interface EmbeddedPicture {
+  value: Record<string, unknown>;
+  data: Uint8Array;
+}
+
+function asEmbeddedPicture(frame: {
+  id: string;
+  value: unknown;
+}): EmbeddedPicture | null {
+  const { value } = frame;
+  if (
+    !PICTURE_FRAME_IDS.has(frame.id) ||
+    typeof value !== 'object' ||
+    value === null ||
+    !('data' in value) ||
+    !isBinary(value.data)
+  ) {
+    return null;
+  }
+  return { value: value as Record<string, unknown>, data: value.data };
+}
+
+function listEmbeddedPictures(rawTags: RawNativeTags): EmbeddedPicture[] {
+  return Object.values(rawTags)
+    .flat()
+    .flatMap((frame) => asEmbeddedPicture(frame) ?? []);
+}
+
 /**
- * Converts music-metadata's per-format tag data into the serialized, grouped
- * tag blocks used both by the raw tag browser (/track-tags) and by field
- * resolution (scanner + /track-tags `resolved`), so both read the exact same
- * values.
+ * Groups a file's native tags into text blocks for the tag editor and field
+ * resolution. Embedded pictures are left out unless `pictureVersion` is given,
+ * in which case each appears as a reference to fetch separately.
+ *
+ * `pictureVersion` must change whenever the audio file is modified, so a cached
+ * image is never reused after its file has changed.
  */
 export function serializeTagBlocks(
-  rawTags: Record<string, Array<{ id: string; value: unknown }>>,
+  rawTags: RawNativeTags,
+  pictureVersion?: string,
 ): T.TrackTagsResponse['blocks'] {
+  let pictureIndex = 0;
   return Object.entries(rawTags).map(([format, frames]) => ({
     format,
-    tags: frames.map((frame) => {
+    tags: frames.flatMap((frame): T.RawTagEntry[] => {
+      const picture = asEmbeddedPicture(frame);
+      if (picture) {
+        if (pictureVersion === undefined) {
+          return [];
+        }
+        return [
+          {
+            id: frame.id,
+            value: describeBinaryObject(picture.value),
+            picture: {
+              index: pictureIndex++,
+              size: picture.data.byteLength,
+              version: pictureVersion,
+            },
+          },
+        ];
+      }
       const { value, binary } = serializeTag(frame.value);
-      return binary !== undefined
-        ? { id: frame.id, value, binary }
-        : { id: frame.id, value };
+      return [
+        binary !== undefined
+          ? { id: frame.id, value, binary }
+          : { id: frame.id, value },
+      ];
     }),
   }));
+}
+
+/**
+ * Finds the embedded picture that `picture.index` refers to in the output of
+ * `serializeTagBlocks`.
+ */
+export function findEmbeddedPicture(
+  rawTags: RawNativeTags,
+  pictureIndex: number,
+): { contentType: string; data: Buffer } | null {
+  const picture = listEmbeddedPictures(rawTags).at(pictureIndex);
+  if (!picture) {
+    return null;
+  }
+  const data = Buffer.from(
+    picture.data.buffer,
+    picture.data.byteOffset,
+    picture.data.byteLength,
+  );
+  const declared = picture.value.format;
+  const contentType =
+    typeof declared === 'string' && declared.startsWith('image/')
+      ? declared
+      : (sniffImageMimeType(data) ?? 'image/jpeg');
+  return { contentType, data };
 }
 
 async function findAudioFiles(

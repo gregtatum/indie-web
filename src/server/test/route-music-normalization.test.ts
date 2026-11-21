@@ -308,11 +308,12 @@ describe('POST /music/track-tags-batch', () => {
 
       assert.ok(
         single.blocks.some((block) =>
-          block.tags.some((tag) => tag.binary !== undefined),
+          block.tags.some((tag) => tag.picture !== undefined),
         ),
-        'the single-track route still carries the cover art',
+        'the single-track route still describes the cover art',
       );
-      assert.ok(!JSON.stringify(body).includes('"binary"'));
+      assert.ok(!JSON.stringify(single).includes('"binary"'));
+      assert.ok(!JSON.stringify(body).includes('"picture"'));
       assert.deepEqual(body.tags['/one.mp3'].blocks, [
         {
           format: 'ID3v2.3',
